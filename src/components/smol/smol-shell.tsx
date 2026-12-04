@@ -9,6 +9,7 @@ import {
   Coins,
   Download,
   FileJson,
+  FileText,
   FileSpreadsheet,
   History,
   KeyRound,
@@ -80,6 +81,7 @@ function crumbs(pathname: string, storeName: (id: string) => string): Crumb[] {
   const [, , section, id] = pathname.split("/");
   if (!section) return [{ label: "Overview" }];
   if (section === "seller") return [{ label: "Sellers", href: "/smol/stores" }, { label: id ? storeName(id) : "Seller" }];
+  if (section === "content") return id ? [{ label: "Website content", href: "/smol/content" }, { label: id === "new" ? "New" : "Edit" }] : [{ label: "Website content" }];
   const fixed: Record<string, string> = { analytics: "Analytics", admins: "Admins", account: "Account" };
   return [{ label: fixed[section] ?? SMOL_COLLECTIONS[section as SmolCollectionName]?.label ?? "SmolBusiness" }];
 }
@@ -94,6 +96,7 @@ function paletteLinks(role: AdminRole): PaletteLink[] {
         ]
       : []),
     ...NAMES.filter((name) => canReadCollection(role, name)).map((name) => ({ label: SMOL_COLLECTIONS[name].label, href: `/smol/${name}`, icon: ICONS[name], group: "Pages" })),
+    { label: "Website content", href: "/smol/content", icon: FileText, group: "Pages" },
     ...(superadmin ? [{ label: "Admins", href: "/smol/admins", icon: ShieldCheck, group: "Pages" }] : []),
     { label: "Account", href: "/smol/account", icon: UserRound, group: "Pages" },
   ];
@@ -247,6 +250,10 @@ function SmolSidebar({ meta, dbName, role }: { meta: SmolMeta | null; dbName: st
           </div>
           ) : null;
         })}
+        <div className="space-y-0.5">
+          <p className="px-2.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/80">Website</p>
+          <NavLink href="/smol/content" icon={FileText} label="Blog & landing pages" active={section === "content"} />
+        </div>
         {superadmin ? (
           <div className="space-y-0.5">
             <p className="px-2.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/80">Team</p>
