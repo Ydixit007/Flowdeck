@@ -6,6 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { toast } from "sonner";
 import {
   BarChart3,
+  Hourglass,
   Coins,
   Download,
   FileJson,
@@ -82,7 +83,7 @@ function crumbs(pathname: string, storeName: (id: string) => string): Crumb[] {
   if (!section) return [{ label: "Overview" }];
   if (section === "seller") return [{ label: "Sellers", href: "/smol/stores" }, { label: id ? storeName(id) : "Seller" }];
   if (section === "content") return id ? [{ label: "Website content", href: "/smol/content" }, { label: id === "new" ? "New" : "Edit" }] : [{ label: "Website content" }];
-  const fixed: Record<string, string> = { analytics: "Analytics", admins: "Admins", account: "Account" };
+  const fixed: Record<string, string> = { analytics: "Analytics", "quiet-sellers": "Quiet sellers", admins: "Admins", account: "Account" };
   return [{ label: fixed[section] ?? SMOL_COLLECTIONS[section as SmolCollectionName]?.label ?? "SmolBusiness" }];
 }
 
@@ -93,6 +94,7 @@ function paletteLinks(role: AdminRole): PaletteLink[] {
       ? [
           { label: "Overview", href: "/smol", icon: LayoutDashboard, group: "Pages" },
           { label: "Analytics", href: "/smol/analytics", icon: BarChart3, group: "Pages" },
+          { label: "Quiet sellers", href: "/smol/quiet-sellers", icon: Hourglass, group: "Pages" },
         ]
       : []),
     ...NAMES.filter((name) => canReadCollection(role, name)).map((name) => ({ label: SMOL_COLLECTIONS[name].label, href: `/smol/${name}`, icon: ICONS[name], group: "Pages" })),
@@ -227,6 +229,7 @@ function SmolSidebar({ meta, dbName, role }: { meta: SmolMeta | null; dbName: st
           <div className="space-y-0.5">
             <NavLink href="/smol" icon={LayoutDashboard} label="Overview" active={section === ""} />
             <NavLink href="/smol/analytics" icon={BarChart3} label="Analytics" active={section === "analytics"} />
+            <NavLink href="/smol/quiet-sellers" icon={Hourglass} label="Quiet sellers" active={section === "quiet-sellers"} />
           </div>
         ) : null}
         {GROUPS.map((group) => {

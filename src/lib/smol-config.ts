@@ -45,6 +45,7 @@ export const SMOL_COLLECTIONS = {
       { key: "theme", label: "Theme", kind: "badge" },
       { key: "status", label: "Status", kind: "badge" },
       { key: "createdAt", label: "Joined", kind: "date" },
+      { key: "lastLoginAt", label: "Last opened", kind: "date" },
     ],
     defaultSort: "createdAt",
   },
@@ -351,7 +352,7 @@ export const ADMIN_ROLES = ["superadmin", "marketing"] as const;
 export type AdminRole = (typeof ADMIN_ROLES)[number];
 
 /** Marketing contacts sellers: these store fields only, no buyer, order or billing data. */
-export const MARKETING_STORE_FIELDS = new Set(["storeName", "domain", "email", "phone", "countryCode", "instagram", "credits.plan", "status", "logoUrl", "createdAt", "tags"]);
+export const MARKETING_STORE_FIELDS = new Set(["storeName", "domain", "email", "phone", "countryCode", "instagram", "credits.plan", "status", "logoUrl", "createdAt", "lastLoginAt", "tags"]);
 
 /** Free-form seller tags (SMOL-417): lowercase words, hyphens and spaces. */
 export const normalizeTag = (tag: string) => tag.trim().toLowerCase().replace(/\s+/g, " ").slice(0, 30);
