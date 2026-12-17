@@ -176,10 +176,10 @@ const badNode = (node: unknown, sections: string[]): string | null => {
 };
 
 /** The AI's reply as page fields, or a plain error. Takes the ```json block if there is one, else the outermost braces. */
-export function parseAiOutput(text: string, kind: ContentKind): { value: Pick<ContentDoc, "title" | "description" | "keywords" | "body"> } | { error: string } {
+export function parseAiOutput(text: string, kind: ContentKind): { value: Pick<ContentDoc, "title" | "description" | "keywords" | "body"> & { slug?: string } } | { error: string } {
   const fenced = /```(?:json)?\s*([\s\S]*?)```/i.exec(text)?.[1];
   const raw = fenced ?? text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1);
-  let page: { title?: unknown; description?: unknown; keywords?: unknown; body?: Node };
+  let page: { slug?: unknown; title?: unknown; description?: unknown; keywords?: unknown; body?: Node };
   try {
     page = JSON.parse(raw);
   } catch {
@@ -191,5 +191,6 @@ export function parseAiOutput(text: string, kind: ContentKind): { value: Pick<Co
   const bad = badNode(page.body, sectionsFor(kind));
   if (bad) return { error: `The pasted page has ${bad}, which this editor can't show. Ask the AI to follow the format rules.` };
   const keywords = Array.isArray(page.keywords) ? page.keywords.filter((k): k is string => typeof k === "string") : [];
-  return { value: { title: page.title.trim(), description: page.description.trim(), keywords, body: page.body as Json } };
+  const slug = typeof page.slug === "string" && SLUG_RE.test(page.slug) ? page.slug : undefined;
+  return { value: { title: page.title.trim(), description: page.description.trim(), keywords, body: page.body as Json, ...(slug ? { slug } : {}) } };
 }

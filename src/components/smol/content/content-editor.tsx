@@ -181,8 +181,10 @@ function ContentEditor({ initial }: { initial: ContentDoc }) {
   const onApplyPaste = () => {
     const parsed = parseAiOutput(pasteText, doc.kind);
     if ("error" in parsed) return setPasteError(parsed.error);
-    // Same as typing a title: the slug follows it only on a new, unsaved page.
-    setDoc((d) => ({ ...d, ...parsed.value, ...(slugTouched ? {} : { slug: slugify(parsed.value.title) }) }));
+    // A never-published page takes the pasted URL, else follows the title like typing does; a live URL never changes.
+    const { slug, ...fields } = parsed.value;
+    setDoc((d) => ({ ...d, ...fields, ...(d.published ? {} : slug ? { slug } : slugTouched ? {} : { slug: slugify(fields.title) }) }));
+    if (slug && !doc.published) setSlugTouched(true);
     setSeed((s) => ({ n: s.n + 1, body: parsed.value.body }));
     setPasteOpen(false);
     setPasteText("");

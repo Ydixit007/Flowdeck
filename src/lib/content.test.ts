@@ -54,6 +54,10 @@ test("AI round trip: the copied prompt pastes back, and bad replies are refused"
   assert.ok("value" in back);
   assert.deepEqual(back.value.body, doc.body);
   assert.equal(back.value.title, "How to sell");
+  assert.equal(back.value.slug, undefined, "the copied prompt carries no URL");
+  const withSlug = (slug: string) => JSON.stringify({ slug, title: "T", description: "D", body: { type: "doc", content: [] } });
+  assert.equal((parseAiOutput(withSlug("dukaan-alternative"), "landing") as { value: { slug?: string } }).value.slug, "dukaan-alternative");
+  assert.equal((parseAiOutput(withSlug("Bad Slug!"), "landing") as { value: { slug?: string } }).value.slug, undefined, "a bad URL is ignored, not applied");
   assert.match((parseAiOutput("no json here", "blog") as { error: string }).error, /JSON/);
   const withHero = JSON.stringify({ title: "T", description: "D", body: { type: "doc", content: [section("hero")] } });
   assert.match((parseAiOutput(withHero, "blog") as { error: string }).error, /"hero" section/);
