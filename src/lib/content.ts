@@ -22,6 +22,11 @@ export interface ContentDoc {
   publishedAt?: string;
   updatedAt?: string;
   updatedBy?: string;
+  /** SEO optimiser (backend services/marketing/optimise.ts): no bot edit before this date. */
+  lockUntil?: string;
+  lastEditClass?: "meta" | "body" | "rewrite";
+  /** The optimiser's pending draft edit, cleared when published. */
+  proposal?: { editClass: "meta" | "body" | "rewrite"; reason: string; rule: string; at: string };
 }
 
 export const KIND_LABEL: Record<ContentKind, string> = { blog: "Blog posts", landing: "Landing pages" };
@@ -121,4 +126,70 @@ export function saveProblem(doc: ContentDoc): { message: string; field?: string 
   if (!doc.description.trim()) return { message: "Add a meta description first.", field: "c-desc" };
   if (!doc.date) return { message: "Pick a publish date.", field: "c-date" };
   return null;
+}
+
+// ── AI round trip: copy a page as a prompt, paste the AI's JSON back (the backend still validates on save) ──
+
+const NODE_TYPES = new Set(["doc", "paragraph", "heading", "text", "bulletList", "orderedList", "listItem", "blockquote", "hardBreak", "horizontalRule", "table", "tableRow", "tableHeader", "tableCell", "cta", "section"]);
+const MARK_TYPES = new Set(["bold", "italic", "link"]);
+
+/** The page and its rules as one prompt; the writer adds what to change at the end. */
+export function aiPrompt(doc: ContentDoc): string {
+  const page = { title: doc.title, description: doc.description, keywords: doc.keywords, body: doc.body };
+  return `You are editing a ${doc.kind === "blog" ? "blog post" : "landing page"} on smolbusiness.in. SmolBusiness helps Instagram and WhatsApp sellers in India run their own online store.
+
+Writing rules:
+- Plain, basic English. Short sentences. Readers are small sellers, many in tier 2 and 3 towns, reading on phones.
+- Never use the word "simple". No made-up numbers, quotes or competitor prices.
+- Title: 50-60 characters. Description: 140-160 characters.${doc.kind === "blog" ? "\n- Keep the callout (blockquote) with the direct answer near the top, and the FAQ section with 3 or more questions." : ""}
+
+Format rules:
+- The page is JSON. "body" is a TipTap document. Use only these node types: ${[...NODE_TYPES].join(", ")}. Text marks: ${[...MARK_TYPES].join(", ")}. Headings use level 2, 3 or 4.
+- "section" nodes keep their shape: {"type":"section","attrs":{"kind":"...","data":{...}}}. Allowed kinds here: ${sectionsFor(doc.kind).join(", ")}. Edit the text inside "data", keep its keys.
+- Keep "cta" nodes as they are unless asked.
+- Reply with ONLY the full updated JSON in one \`\`\`json code block, same keys as below. No notes before or after.
+
+The page:
+\`\`\`json
+${JSON.stringify(page, null, 2)}
+\`\`\`
+
+Changes I want:
+`;
+}
+
+// Anything the editor schema rejects makes TipTap load an empty page, so it is refused here instead.
+const badNode = (node: unknown, sections: string[]): string | null => {
+  const n = node as (Node & { marks?: { type?: string }[] }) | null;
+  if (!n || typeof n !== "object" || typeof n.type !== "string") return "a block with no type";
+  if (!NODE_TYPES.has(n.type)) return `"${n.type}" blocks`;
+  if (n.type === "section" && !sections.includes(String(n.attrs?.kind))) return `a "${n.attrs?.kind}" section`;
+  if (n.type === "section" && (typeof n.attrs?.data !== "object" || n.attrs.data === null || Array.isArray(n.attrs.data))) return "a section with no data";
+  if (n.type === "text" && (typeof n.text !== "string" || !n.text)) return "an empty text piece";
+  const mark = (Array.isArray(n.marks) ? n.marks : []).find((m) => !MARK_TYPES.has(String(m?.type)));
+  if (mark) return `"${mark?.type}" text style`;
+  for (const child of Array.isArray(n.content) ? n.content : []) {
+    const bad = badNode(child, sections);
+    if (bad) return bad;
+  }
+  return null;
+};
+
+/** The AI's reply as page fields, or a plain error. Takes the ```json block if there is one, else the outermost braces. */
+export function parseAiOutput(text: string, kind: ContentKind): { value: Pick<ContentDoc, "title" | "description" | "keywords" | "body"> } | { error: string } {
+  const fenced = /```(?:json)?\s*([\s\S]*?)```/i.exec(text)?.[1];
+  const raw = fenced ?? text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1);
+  let page: { title?: unknown; description?: unknown; keywords?: unknown; body?: Node };
+  try {
+    page = JSON.parse(raw);
+  } catch {
+    return { error: "This isn't the JSON the AI should send back. Ask it to reply with only the JSON code block." };
+  }
+  if (typeof page?.title !== "string" || !page.title.trim()) return { error: "The pasted page has no title." };
+  if (typeof page.description !== "string" || !page.description.trim()) return { error: "The pasted page has no description." };
+  if (page.body?.type !== "doc" || !Array.isArray(page.body.content)) return { error: "The pasted page has no body." };
+  const bad = badNode(page.body, sectionsFor(kind));
+  if (bad) return { error: `The pasted page has ${bad}, which this editor can't show. Ask the AI to follow the format rules.` };
+  const keywords = Array.isArray(page.keywords) ? page.keywords.filter((k): k is string => typeof k === "string") : [];
+  return { value: { title: page.title.trim(), description: page.description.trim(), keywords, body: page.body as Json } };
 }

@@ -5,12 +5,13 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { formatDistanceToNow } from "date-fns";
-import { ArrowLeft, ExternalLink, Eye, MoreHorizontal, PanelRight, Send, Trash2, Undo2 } from "lucide-react";
+import { ArrowLeft, BarChart3, ClipboardCopy, ClipboardPaste, ExternalLink, Eye, MoreHorizontal, PanelRight, Send, Sparkles, Trash2, Undo2 } from "lucide-react";
 import { api } from "@/lib/client/api";
 import { cn } from "@/lib/utils";
-import { KIND_LABEL, emptyDoc, livePath, publishChecklist, saveProblem, slugify, type ContentDoc, type ContentKind } from "@/lib/content";
+import { KIND_LABEL, aiPrompt, emptyDoc, livePath, parseAiOutput, publishChecklist, saveProblem, slugify, type ContentDoc, type ContentKind } from "@/lib/content";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown";
 import { EmptyState, Skeleton } from "@/components/ui/misc";
@@ -41,6 +42,11 @@ function ContentEditor({ initial }: { initial: ContentDoc }) {
   const [slugTouched, setSlugTouched] = React.useState(!!initial._id);
   const [busy, setBusy] = React.useState<null | "save" | "publish" | "unpublish" | "preview" | "delete">(null);
   const [confirmDelete, setConfirmDelete] = React.useState(false);
+  const [pasteOpen, setPasteOpen] = React.useState(false);
+  const [pasteText, setPasteText] = React.useState("");
+  const [pasteError, setPasteError] = React.useState("");
+  // The block editor reads `value` once, so a paste remounts it with the new body.
+  const [seed, setSeed] = React.useState({ n: 0, body: initial.body });
   // Desktop shows the settings panel by default; on small screens it is an overlay opened on demand.
   const [panel, setPanel] = React.useState(true);
   const [mobilePanel, setMobilePanel] = React.useState(false);
@@ -166,6 +172,23 @@ function ContentEditor({ initial }: { initial: ContentDoc }) {
     });
   };
 
+  const onCopyPrompt = () =>
+    void navigator.clipboard.writeText(aiPrompt(doc)).then(
+      () => toast.success("Prompt copied. Paste it into the AI and add the changes you want at the end."),
+      () => toast.error("Could not copy. Allow clipboard access and try again."),
+    );
+
+  const onApplyPaste = () => {
+    const parsed = parseAiOutput(pasteText, doc.kind);
+    if ("error" in parsed) return setPasteError(parsed.error);
+    // Same as typing a title: the slug follows it only on a new, unsaved page.
+    setDoc((d) => ({ ...d, ...parsed.value, ...(slugTouched ? {} : { slug: slugify(parsed.value.title) }) }));
+    setSeed((s) => ({ n: s.n + 1, body: parsed.value.body }));
+    setPasteOpen(false);
+    setPasteText("");
+    toast.success("Pasted. Check it, then preview and publish. Nothing is saved yet.");
+  };
+
   const onDelete = () => run("delete", async () => {
     await api.post(`/api/smol/content/${doc._id}/delete`, {});
     toast.success("Deleted");
@@ -217,6 +240,11 @@ function ContentEditor({ initial }: { initial: ContentDoc }) {
           <span className="ml-1 shrink-0">{isNew ? <Badge>New</Badge> : <StatusBadge doc={doc} />}</span>
           <span className="ml-2 hidden truncate text-[12px] text-muted-foreground md:inline">{saveState}</span>
         </div>
+        {doc.published && doc._id ? (
+          <Button asChild variant="ghost" size="sm">
+            <Link href={`/smol/content/${doc._id}/performance`}><BarChart3 /> <span className="max-sm:hidden">Performance</span></Link>
+          </Button>
+        ) : null}
         <Button variant="ghost" size="sm" onClick={onPreview} loading={busy === "preview"} disabled={!!busy}>
           <Eye /> <span className="max-sm:hidden">Preview</span>
         </Button>
@@ -235,6 +263,10 @@ function ContentEditor({ initial }: { initial: ContentDoc }) {
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-52">
             <DropdownMenuItem onSelect={onSave} disabled={!!busy || (!dirty && !isNew)}>Save draft</DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={onCopyPrompt}><ClipboardCopy /> Copy as AI prompt</DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => { setPasteError(""); setPasteOpen(true); }} disabled={!!busy}><ClipboardPaste /> Paste from AI</DropdownMenuItem>
+            <DropdownMenuSeparator />
             {doc.published ? (
               <>
                 <DropdownMenuItem asChild><a href={url} target="_blank" rel="noreferrer"><ExternalLink /> View live page</a></DropdownMenuItem>
@@ -256,7 +288,15 @@ function ContentEditor({ initial }: { initial: ContentDoc }) {
 
       <div className="flex min-h-0 flex-1">
         <main className="fd-scroll-thin min-w-0 flex-1 overflow-y-auto bg-surface-sunken px-3 py-6 sm:px-6">
-          <BlockEditor kind={doc.kind} value={initial.body} onChange={onBody} header={postHeader} />
+          {doc.proposal ? (
+            <p className="mx-auto mb-3 flex max-w-[860px] gap-2 rounded-lg border border-border bg-surface px-3 py-2 text-[12px]">
+              <Sparkles className="mt-0.5 size-3.5 shrink-0 text-primary" />
+              <span>
+                <b>SEO optimiser suggestion</b> ({doc.proposal.rule === "revert" ? "go back to the previous version" : doc.proposal.editClass === "meta" ? "title and description" : "content"}): {doc.proposal.reason} Preview it, then publish, or edit it first.
+              </span>
+            </p>
+          ) : null}
+          <BlockEditor key={seed.n} kind={doc.kind} value={seed.body} onChange={onBody} header={postHeader} />
           <p className="mx-auto mt-3 max-w-[860px] text-center text-[12px] text-muted-foreground">
             Press <kbd className="rounded border border-border px-1 font-mono">/</kbd> for blocks · drag <span className="font-mono">⋮⋮</span> to reorder · select text to format
           </p>
@@ -275,6 +315,28 @@ function ContentEditor({ initial }: { initial: ContentDoc }) {
           />
         ) : null}
       </div>
+
+      <Dialog open={pasteOpen} onOpenChange={setPasteOpen}>
+        <DialogContent className="sm:max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>Paste from AI</DialogTitle>
+            <DialogDescription>Paste the AI&apos;s whole reply. It replaces the title, description, keywords and body here. Nothing is saved until you save or publish.</DialogDescription>
+          </DialogHeader>
+          <Textarea
+            value={pasteText}
+            onChange={(e) => { setPasteText(e.target.value); setPasteError(""); }}
+            placeholder={'```json\n{ "title": "…", "description": "…", "body": { … } }\n```'}
+            className="h-72 font-mono text-[12px]"
+            aria-invalid={!!pasteError}
+            autoFocus
+          />
+          {pasteError ? <p className="text-[13px] text-destructive">{pasteError}</p> : null}
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setPasteOpen(false)}>Cancel</Button>
+            <Button onClick={onApplyPaste} disabled={!pasteText.trim()}>Replace page</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={confirmDelete} onOpenChange={(open) => !open && busy !== "delete" && setConfirmDelete(false)}>
         <DialogContent>

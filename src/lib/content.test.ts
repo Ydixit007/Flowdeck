@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { contentAccess, emptyDoc, publishChecklist, saveProblem, section, sectionsFor, type ContentDoc } from "./content";
+import { aiPrompt, contentAccess, emptyDoc, parseAiOutput, publishChecklist, saveProblem, section, sectionsFor, type ContentDoc } from "./content";
 
 const id = "6b11dc116b4b2816ce57e2e6";
 
@@ -45,4 +45,21 @@ test("new pages start as block docs, and the publish checklist mirrors the backe
   const blog = { ...emptyDoc("blog"), description };
   assert.equal(ok({ ...blog, body: { type: "doc", content: [p("x"), three] } }), false, "a post needs a callout");
   assert.equal(ok({ ...blog, body: { type: "doc", content: [p("x"), { type: "blockquote", content: [p("answer")] }, three] } }), true);
+});
+
+test("AI round trip: the copied prompt pastes back, and bad replies are refused", () => {
+  const doc = { ...emptyDoc("blog"), title: "How to sell", description: "A description." };
+  const reply = `Sure!\n${aiPrompt(doc).split("The page:\n")[1]!.split("Changes I want")[0]}`;
+  const back = parseAiOutput(reply, "blog");
+  assert.ok("value" in back);
+  assert.deepEqual(back.value.body, doc.body);
+  assert.equal(back.value.title, "How to sell");
+  assert.match((parseAiOutput("no json here", "blog") as { error: string }).error, /JSON/);
+  const withHero = JSON.stringify({ title: "T", description: "D", body: { type: "doc", content: [section("hero")] } });
+  assert.match((parseAiOutput(withHero, "blog") as { error: string }).error, /"hero" section/);
+  assert.ok("value" in parseAiOutput(withHero, "landing"));
+  const odd = JSON.stringify({ title: "T", description: "D", body: { type: "doc", content: [{ type: "image" }] } });
+  assert.match((parseAiOutput(odd, "blog") as { error: string }).error, /"image" blocks/);
+  const struck = JSON.stringify({ title: "T", description: "D", body: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "x", marks: [{ type: "strike" }] }] }] } });
+  assert.match((parseAiOutput(struck, "blog") as { error: string }).error, /"strike" text style/);
 });
