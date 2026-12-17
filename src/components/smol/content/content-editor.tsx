@@ -145,7 +145,7 @@ function ContentEditor({ initial }: { initial: ContentDoc }) {
     const stored = await save();
     if (!stored?._id) return;
     const live = await api.post<ContentDoc>(`/api/smol/content/${stored._id}/publish`, {});
-    const next = { ...stored, ...live, body: stored.body };
+    const next = { ...stored, ...live, body: stored.body, proposal: live.proposal }; // The server drops a published proposal; a spread alone would keep the stale one.
     setDoc(next);
     setSaved(JSON.stringify(next));
     toast.success(stored.published ? "Update is live" : "Published. It is live now");
@@ -153,7 +153,7 @@ function ContentEditor({ initial }: { initial: ContentDoc }) {
 
   const onUnpublish = () => run("unpublish", async () => {
     const off = await api.post<ContentDoc>(`/api/smol/content/${doc._id}/unpublish`, {});
-    const next = { ...doc, ...off, body: doc.body };
+    const next = { ...doc, ...off, body: doc.body, proposal: off.proposal };
     setDoc(next);
     setSaved(JSON.stringify(next));
     toast.success("Unpublished. The URL now 404s");
