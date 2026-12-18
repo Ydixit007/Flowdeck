@@ -15,6 +15,11 @@ const config: NextConfig = {
   async headers() {
     return [
       {
+        // Internal admin panel: keep every page out of search even if a link leaks.
+        source: "/:path*",
+        headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }],
+      },
+      {
         source: "/sw.js",
         headers: [
           { key: "Cache-Control", value: "no-cache, no-store, must-revalidate" },
