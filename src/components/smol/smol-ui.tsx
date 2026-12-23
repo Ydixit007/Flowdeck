@@ -3,6 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
+import { toast } from "sonner";
 import { format } from "date-fns";
 import { ArrowDownRight, ArrowUpRight, ChevronDown, ExternalLink, Store } from "lucide-react";
 import { api } from "@/lib/client/api";
@@ -12,6 +13,8 @@ import {
   SMOL_PERIODS,
   getPath,
   periodRange,
+  storeUrl,
+  telHref,
   type AdminRole,
   type SmolCollectionName,
   type SmolColumn,
@@ -43,8 +46,8 @@ export function fmtDate(value: unknown, pattern = "d MMM yy, HH:mm"): string {
 }
 
 export function badgeVariant(value: string) {
-  if (/^(paid|delivered|active|approved|true|confirmed|grant|topup|published|ok)$/i.test(value)) return "success" as const;
-  if (/^(pending|processing|shipped|past_due|paused|disabled|low)$/i.test(value)) return "warning" as const;
+  if (/^(paid|delivered|active|approved|true|confirmed|grant|topup|published|ok|verified)$/i.test(value)) return "success" as const;
+  if (/^(pending|processing|shipped|past_due|paused|disabled|low|awaiting)$/i.test(value)) return "warning" as const;
   if (/^(cancelled|refunded|failed|rejected|expired|charge|deleted|blocked|abandoned)$/i.test(value)) return "danger" as const;
   if (/^(starter|growth|pro)$/i.test(value)) return "primary" as const;
   return "default" as const;
@@ -143,6 +146,67 @@ export function Select({ className, ...props }: React.SelectHTMLAttributes<HTMLS
 }
 
 
+const copyText = (value: string) =>
+  void navigator.clipboard.writeText(value).then(
+    () => toast.success(`${value} copied`),
+    () => toast.error("Could not copy"),
+  );
+
+/** Copies on click or tap, for values with nothing to open (UPI ID, UTR). */
+export function CopyValue({ value, label, className, children }: { value: string; label: string; className?: string; children?: React.ReactNode }) {
+  return (
+    <button
+      type="button"
+      title={`${label}: click to copy`}
+      className={cn("hover:text-primary hover:underline", className)}
+      onKeyDown={(event) => event.stopPropagation()}
+      onClick={(event) => {
+        event.stopPropagation();
+        copyText(value);
+      }}
+    >
+      {children ?? value}
+    </button>
+  );
+}
+
+/** Email or phone: copies on a computer, opens the mail app or dialer on a touch screen. */
+export function ContactLink({ kind, value, countryCode, className, children }: { kind: "email" | "phone"; value: string; countryCode?: unknown; className?: string; children?: React.ReactNode }) {
+  return (
+    <a
+      href={kind === "email" ? `mailto:${value}` : telHref(value, countryCode)}
+      title={`${kind === "email" ? "Email" : "Phone"}: click to copy`}
+      className={cn("hover:text-primary hover:underline", className)}
+      onKeyDown={(event) => event.stopPropagation()}
+      onClick={(event) => {
+        event.stopPropagation();
+        if (!window.matchMedia("(hover: hover) and (pointer: fine)").matches) return;
+        event.preventDefault();
+        copyText(value);
+      }}
+    >
+      {children ?? value}
+    </a>
+  );
+}
+
+/** Opens the live storefront in a new tab. */
+export function StoreLink({ domain, className, children }: { domain: string; className?: string; children?: React.ReactNode }) {
+  return (
+    <a
+      href={storeUrl(domain)}
+      target="_blank"
+      rel="noreferrer"
+      title="Open store"
+      className={cn("hover:text-primary hover:underline", className)}
+      onClick={(event) => event.stopPropagation()}
+      onKeyDown={(event) => event.stopPropagation()}
+    >
+      {children ?? domain}
+    </a>
+  );
+}
+
 export function Cell({ column, row }: { column: SmolColumn; row: Row }) {
   const { storeName } = useSmol();
   const value = getPath(row, column.key);
@@ -178,6 +242,15 @@ export function Cell({ column, row }: { column: SmolColumn; row: Row }) {
           {storeName(String(value))}
         </Link>
       );
+    case "email":
+    case "phone":
+      return <ContactLink kind={column.kind} value={String(value)} className="whitespace-nowrap" />;
+    case "copy":
+      return <CopyValue label={column.label} value={String(value)} className="whitespace-nowrap" />;
+    case "domain":
+      return <StoreLink domain={String(value)} className="whitespace-nowrap" />;
+    case "held":
+      return value === true ? <Badge variant="danger">orders paused</Badge> : <span className="text-muted-foreground/50">—</span>;
     case "long":
       return <span className="line-clamp-2 min-w-48 max-w-80 text-muted-foreground">{String(value)}</span>;
     default:
@@ -458,7 +531,7 @@ export function RecordDialog({
   onClose: () => void;
   onOpen: (name: SmolCollectionName, id: string) => void;
   /** Per-collection admin actions, injected so this file stays free of them. */
-  actions?: (name: SmolCollectionName, doc: Row, reload: () => void) => React.ReactNode;
+  actions?: (name: SmolCollectionName, doc: Row, reload: () => void, related: Record<string, unknown> | null) => React.ReactNode;
 }) {
   const { storeName } = useSmol();
   const fetched = useSmolFetch<{ doc: Row; related: Record<string, unknown> | null }>(target ? `/api/smol/${target.name}/${target.id}` : null);
@@ -483,7 +556,7 @@ export function RecordDialog({
           {error ? <p className="text-[13px] text-destructive">{error}</p> : null}
           {!doc && !error ? <Skeleton className="h-40 w-full" /> : null}
 
-          {doc && target && actions ? actions(target.name, doc, () => void fetched.reload()) : null}
+          {doc && target && actions ? actions(target.name, doc, () => void fetched.reload(), data?.related ?? null) : null}
 
           {storeId ? (
             <Button asChild variant="secondary" size="sm" onClick={onClose}>

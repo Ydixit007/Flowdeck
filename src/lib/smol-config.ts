@@ -1,6 +1,6 @@
 // Shared (client + server) description of the SmolBusiness collections the admin dashboard exposes.
 
-export type SmolKind = "text" | "money" | "number" | "date" | "bool" | "badge" | "store" | "long" | "resolved";
+export type SmolKind = "text" | "money" | "number" | "date" | "bool" | "badge" | "store" | "long" | "resolved" | "email" | "phone" | "domain" | "held" | "copy";
 
 export interface SmolColumn {
   key: string;
@@ -25,7 +25,7 @@ export const SMOL_COLLECTIONS = {
   stores: {
     label: "Sellers",
     group: "Sellers",
-    search: ["storeName", "domain", "email", "phone", "instagram", "orderPrefix"],
+    search: ["storeName", "domain", "email", "phone", "instagram", "orderPrefix", "paymentConfig.upi.vpa"],
     filters: [
       { key: "status", label: "Status" },
       { key: "theme", label: "Theme" },
@@ -36,14 +36,16 @@ export const SMOL_COLLECTIONS = {
     ],
     columns: [
       { key: "storeName", label: "Store" },
-      { key: "domain", label: "Domain" },
-      { key: "email", label: "Email" },
-      { key: "phone", label: "Phone" },
+      { key: "domain", label: "Domain", kind: "domain" },
+      { key: "email", label: "Email", kind: "email" },
+      { key: "phone", label: "Phone", kind: "phone" },
       { key: "instagram", label: "Instagram" },
+      { key: "paymentConfig.upi.vpa", label: "UPI ID", kind: "copy" },
       { key: "credits.balance", label: "Credits", kind: "number" },
       { key: "credits.plan", label: "Plan", kind: "badge" },
       { key: "theme", label: "Theme", kind: "badge" },
       { key: "status", label: "Status", kind: "badge" },
+      { key: "ordersHeld", label: "Flagged", kind: "held" },
       { key: "createdAt", label: "Joined", kind: "date" },
       { key: "lastLoginAt", label: "Last opened", kind: "date" },
     ],
@@ -64,17 +66,19 @@ export const SMOL_COLLECTIONS = {
       { key: "status", label: "Status" },
       { key: "paymentStatus", label: "Payment" },
       { key: "paymentInfo.method", label: "Method" },
+      { key: "paymentProof.reviewStatus", label: "Payment proof" },
     ],
     columns: [
       { key: "orderNumber", label: "Order" },
       { key: "storeId", label: "Store", kind: "store" },
       { key: "customerInfo.firstName", label: "First name" },
       { key: "customerInfo.lastName", label: "Last name" },
-      { key: "customerInfo.phone", label: "Phone" },
+      { key: "customerInfo.phone", label: "Phone", kind: "phone" },
       { key: "shippingAddress.city", label: "City" },
       { key: "totalAmount", label: "Total", kind: "money" },
       { key: "paymentInfo.method", label: "Method", kind: "badge" },
       { key: "paymentStatus", label: "Payment", kind: "badge" },
+      { key: "paymentProof.reviewStatus", label: "Payment proof", kind: "badge" },
       { key: "status", label: "Status", kind: "badge" },
       { key: "createdAt", label: "Placed", kind: "date" },
     ],
@@ -89,8 +93,8 @@ export const SMOL_COLLECTIONS = {
     columns: [
       { key: "firstName", label: "First name" },
       { key: "lastName", label: "Last name" },
-      { key: "email", label: "Email" },
-      { key: "phone", label: "Phone" },
+      { key: "email", label: "Email", kind: "email" },
+      { key: "phone", label: "Phone", kind: "phone" },
       { key: "storeId", label: "Store", kind: "store" },
       { key: "totalOrders", label: "Orders", kind: "number" },
       { key: "totalSpent", label: "Spent", kind: "money" },
@@ -277,7 +281,7 @@ export const SMOL_COLLECTIONS = {
       { key: "title", label: "Title" },
       { key: "description", label: "Description", kind: "long" },
       { key: "storeId", label: "Store", kind: "store" },
-      { key: "phone", label: "Phone" },
+      { key: "phone", label: "Phone", kind: "phone" },
       { key: "createdAt", label: "Created", kind: "date" },
       { key: "resolvedAt", label: "Status", kind: "resolved" },
     ],
@@ -294,8 +298,8 @@ export const SMOL_COLLECTIONS = {
     ],
     columns: [
       { key: "storeName", label: "Store" },
-      { key: "phone", label: "Phone" },
-      { key: "email", label: "Email" },
+      { key: "phone", label: "Phone", kind: "phone" },
+      { key: "email", label: "Email", kind: "email" },
       { key: "topic", label: "Topic", kind: "badge" },
       { key: "message", label: "Message", kind: "long" },
       { key: "createdAt", label: "Received", kind: "date" },
@@ -328,8 +332,8 @@ export const SMOL_COLLECTIONS = {
     search: ["phone", "email"],
     filters: [],
     columns: [
-      { key: "phone", label: "Phone" },
-      { key: "email", label: "Email" },
+      { key: "phone", label: "Phone", kind: "phone" },
+      { key: "email", label: "Email", kind: "email" },
       { key: "createdAt", label: "Created", kind: "date" },
       { key: "expiresAt", label: "Expires", kind: "date" },
     ],
@@ -353,6 +357,44 @@ export type AdminRole = (typeof ADMIN_ROLES)[number];
 
 /** Marketing contacts sellers: these store fields only, no buyer, order or billing data. */
 export const MARKETING_STORE_FIELDS = new Set(["storeName", "domain", "email", "phone", "countryCode", "instagram", "credits.plan", "status", "logoUrl", "createdAt", "lastLoginAt", "tags"]);
+
+export const storeUrl = (domain: string) => `https://${domain}.smolbusiness.in`;
+
+/** `tel:` link for a stored number; a bare 10-digit number gets the country code, India by default. */
+export function telHref(phone: string, countryCode?: unknown): string {
+  const digits = phone.replace(/\D/g, "").replace(/^0+/, "");
+  const cc = String(countryCode ?? "").replace(/\D/g, "") || "91";
+  return `tel:+${digits.length === 10 ? cc : ""}${digits}`;
+}
+
+/** The backend scam scout's saved verdict on a store (`scamreviews`). */
+export interface ScamReview {
+  level?: "high" | "medium" | "clear";
+  codes?: string[];
+  reasons?: string[];
+  firstFlaggedAt?: string | Date;
+  reviewedAt?: string | Date;
+  hold?: { at?: string | Date; codes?: string[]; pending?: boolean };
+}
+
+/** Superadmins mark a store genuine with this tag; the backend scout reads it too. */
+export const VERIFIED_TAG = "verified-ok";
+/** Mirrors ALWAYS_SHOW in smolBusiness-backend src/services/risk/scamSignals.ts: signs the tag can't silence. */
+const ALWAYS_SHOW = ["cancelled_after_payment", "paid_not_shipped", "banned_link"];
+
+/** Saved reasons; a later verdict can blank them, so a paused store falls back to the signs that paused it. */
+export const flagReasons = (review?: ScamReview | null): string[] =>
+  review?.reasons?.length ? review.reasons : review?.hold?.pending ? (review.hold.codes ?? []).map((code) => code.replace(/_/g, " ")) : [];
+
+export type FlagState = "paused" | "high" | "medium";
+
+/** Why a store needs a person's look, or null when it doesn't. A pause always shows. */
+export function flagState(ordersHeld: unknown, review?: ScamReview | null, tags: string[] = []): FlagState | null {
+  if (ordersHeld === true) return "paused";
+  if (!review || (review.level !== "high" && review.level !== "medium")) return null;
+  if (tags.includes(VERIFIED_TAG) && !review.codes?.some((code) => ALWAYS_SHOW.includes(code))) return null;
+  return review.level;
+}
 
 /** Free-form seller tags (SMOL-417): lowercase words, hyphens and spaces. */
 export const normalizeTag = (tag: string) => tag.trim().toLowerCase().replace(/\s+/g, " ").slice(0, 30);

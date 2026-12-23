@@ -21,6 +21,12 @@ export function SellerNotes({ id, initial }: { id: string; initial: SellerNotesD
   const { role, email } = useSmol();
   const canEdit = role === "superadmin";
   const [data, setData] = React.useState<SellerNotesData>(initial ?? {});
+  // A reload elsewhere on the page (e.g. "Looks genuine") brings new tags; an unsaved draft stays.
+  const [prevInitial, setPrevInitial] = React.useState(initial);
+  if (initial !== prevInitial) {
+    setPrevInitial(initial);
+    setData(initial ?? {});
+  }
   const [draft, setDraft] = React.useState("");
   const [tag, setTag] = React.useState("");
   const [editing, setEditing] = React.useState<{ id: string; body: string } | null>(null);

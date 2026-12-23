@@ -41,7 +41,8 @@ const TrendChart = dynamic(() => import("@/components/smol/trend-chart"), {
 
 export function SmolOverview() {
   const url = useUrlState();
-  const { storeName } = useSmol();
+  const { storeName, meta } = useSmol();
+  const flagged = meta?.counts.flagged ?? 0;
   const period = url.get("period") || "30d";
   const range = periodRange(period, { from: url.get("from"), to: url.get("to") });
   const interval = url.get("interval") || "auto";
@@ -166,8 +167,8 @@ export function SmolOverview() {
               ]}
             />
           </Bento>
-          <Bento className="sm:col-span-2 xl:col-span-4 xl:h-[260px]" title="To do" action={<CountPill n={todo(data, listHref).length} />}>
-            <TodoList items={todo(data, listHref)} />
+          <Bento className="sm:col-span-2 xl:col-span-4 xl:h-[260px]" title="To do" action={<CountPill n={todo(data, flagged, listHref).length} />}>
+            <TodoList items={todo(data, flagged, listHref)} />
           </Bento>
 
           {/* Who and what */}
@@ -442,9 +443,10 @@ function SellerList({ rows }: { rows: Card[] }) {
 }
 
 /** Admin to-dos, most urgent first. */
-function todo(data: SmolIntel, listHref: (name: string, extra?: Record<string, string | string[]>, windowed?: boolean) => string): TodoItem[] {
+function todo(data: SmolIntel, flagged: number, listHref: (name: string, extra?: Record<string, string | string[]>, windowed?: boolean) => string): TodoItem[] {
   const a = data.attention;
   const items: TodoItem[] = [];
+  if (flagged) items.push({ label: "Flagged stores to check", value: num(flagged), href: "/smol/flagged", tone: "danger" });
   for (const s of data.subscriptions.list.filter((row) => row.status === "past_due")) {
     items.push({ label: `${s.name ?? "Seller"} past due`, value: s.plan, href: sellerHref(String(s.storeId)), tone: "danger" });
   }

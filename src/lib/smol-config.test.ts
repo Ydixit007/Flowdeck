@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { MARKETING_STORE_FIELDS, SMOL_COLLECTIONS, bucketKeys, bucketOf, canReadCollection, chartInterval, mediaRefs, periodRange, shiftDate, todayIST, visibleCollection, type SmolCollectionName } from "./smol-config";
+import { MARKETING_STORE_FIELDS, SMOL_COLLECTIONS, bucketKeys, bucketOf, canReadCollection, chartInterval, flagReasons, flagState, mediaRefs, periodRange, shiftDate, telHref, todayIST, visibleCollection, type SmolCollectionName } from "./smol-config";
 
 test("bucketKeys covers every day, Monday-week and month in range", () => {
   assert.deepEqual(bucketKeys("2026-09-29", "2026-10-01", "day"), ["2026-09-29", "2026-09-30", "2026-10-01"]);
@@ -52,6 +52,28 @@ test("mediaRefs finds R2 URLs, bare proof keys and Firebase URLs anywhere in a d
     "r2:payment-proofs/17-aa.png",
     "r2:products/1700-abc.webp",
   ]);
+});
+
+test("flagState: a pause always shows, the genuine tag silences the rest except lost-money signs", () => {
+  assert.equal(flagState(true, null, ["verified-ok"]), "paused");
+  assert.equal(flagState(undefined, null), null);
+  assert.equal(flagState(undefined, { level: "clear" }), null);
+  assert.equal(flagState(undefined, { level: "high" }), "high");
+  assert.equal(flagState(undefined, { level: "medium", codes: ["brand_name"] }, ["verified-ok"]), null);
+  assert.equal(flagState(undefined, { level: "high", codes: ["cancelled_after_payment"] }, ["verified-ok"]), "high");
+});
+
+test("flagReasons falls back to the hold's own signs only while it is pending", () => {
+  assert.deepEqual(flagReasons({ reasons: ["Same UPI ID"], hold: { pending: true, codes: ["banned_link"] } }), ["Same UPI ID"]);
+  assert.deepEqual(flagReasons({ reasons: [], hold: { pending: true, codes: ["banned_link"] } }), ["banned link"]);
+  assert.deepEqual(flagReasons({ reasons: [], hold: { pending: false, codes: ["banned_link"] } }), []);
+});
+
+test("telHref adds the country code only to bare 10-digit numbers", () => {
+  assert.equal(telHref("9876543210"), "tel:+919876543210");
+  assert.equal(telHref("09876543210"), "tel:+919876543210");
+  assert.equal(telHref("+91 98765 43210"), "tel:+919876543210");
+  assert.equal(telHref("5551234567", "+1"), "tel:+15551234567");
 });
 
 test("marketing reads only the sellers list, and only contact fields of it", () => {

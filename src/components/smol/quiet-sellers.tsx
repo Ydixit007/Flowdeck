@@ -6,7 +6,7 @@ import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/misc";
 import { cn } from "@/lib/utils";
-import { badgeVariant, fmtDate, num, Select, sellerHref, useSmolFetch, useUrlState } from "@/components/smol/smol-ui";
+import { badgeVariant, ContactLink, fmtDate, num, Select, sellerHref, useSmolFetch, useUrlState } from "@/components/smol/smol-ui";
 
 // Sellers who had paid orders, then went quiet (SMOL-434); the backend counts an order on the day it was paid.
 
@@ -157,7 +157,7 @@ export function QuietSellersView() {
                           {r.storeName || r.domain || r.storeId}
                         </Link>
                       </td>
-                      <td className="whitespace-nowrap px-3 py-2 tabular-nums">{r.phone ?? "—"}</td>
+                      <td className="whitespace-nowrap px-3 py-2 tabular-nums">{r.phone ? <ContactLink kind="phone" value={r.phone} /> : "—"}</td>
                       <td className="px-3 py-2">{r.plan ? <Badge variant={badgeVariant(r.plan)}>{r.plan}</Badge> : "—"}</td>
                       <td className="px-3 py-2 text-right tabular-nums">{num(r.paidOrders)}</td>
                       <td className="whitespace-nowrap px-3 py-2 tabular-nums text-muted-foreground">{fmtDate(r.lastPaidAt, "d MMM yy")}</td>

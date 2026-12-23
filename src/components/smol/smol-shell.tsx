@@ -12,6 +12,7 @@ import {
   FileJson,
   FileText,
   FileSpreadsheet,
+  Flag,
   History,
   KeyRound,
   ScrollText,
@@ -83,7 +84,7 @@ function crumbs(pathname: string, storeName: (id: string) => string): Crumb[] {
   if (!section) return [{ label: "Overview" }];
   if (section === "seller") return [{ label: "Sellers", href: "/smol/stores" }, { label: id ? storeName(id) : "Seller" }];
   if (section === "content") return id ? [{ label: "Website content", href: "/smol/content" }, { label: id === "new" ? "New" : "Edit" }] : [{ label: "Website content" }];
-  const fixed: Record<string, string> = { analytics: "Analytics", "quiet-sellers": "Quiet sellers", admins: "Admins", account: "Account" };
+  const fixed: Record<string, string> = { analytics: "Analytics", "quiet-sellers": "Quiet sellers", flagged: "Flagged stores", admins: "Admins", account: "Account" };
   return [{ label: fixed[section] ?? SMOL_COLLECTIONS[section as SmolCollectionName]?.label ?? "SmolBusiness" }];
 }
 
@@ -94,6 +95,7 @@ function paletteLinks(role: AdminRole): PaletteLink[] {
       ? [
           { label: "Overview", href: "/smol", icon: LayoutDashboard, group: "Pages" },
           { label: "Analytics", href: "/smol/analytics", icon: BarChart3, group: "Pages" },
+          { label: "Flagged stores", href: "/smol/flagged", icon: Flag, group: "Pages" },
           { label: "Quiet sellers", href: "/smol/quiet-sellers", icon: Hourglass, group: "Pages" },
         ]
       : []),
@@ -160,7 +162,7 @@ export function SmolShell({
       </div>
 
       <Dialog open={navOpen} onOpenChange={setNavOpen}>
-        <DialogContent size="sm" className="left-0 top-0 h-dvh max-w-64 translate-x-0 rounded-none border-y-0">
+        <DialogContent size="sm" className="left-0 top-0 h-dvh max-h-none max-w-64 translate-x-0 translate-y-0 rounded-none border-y-0">
           <DialogTitle className="sr-only">Navigation</DialogTitle>
           <SmolSidebar meta={meta} dbName={dbName} role={user.role} />
         </DialogContent>
@@ -172,7 +174,7 @@ export function SmolShell({
         target={record}
         onClose={() => setRecord(null)}
         onOpen={(name, id) => setRecord({ name, id })}
-        actions={(name, doc, reload) => <RecordActions name={name} doc={doc} onChanged={reload} />}
+        actions={(name, doc, reload, related) => <RecordActions name={name} doc={doc} related={related} onChanged={reload} />}
       />
     </SmolContext.Provider>
   );
@@ -229,6 +231,7 @@ function SmolSidebar({ meta, dbName, role }: { meta: SmolMeta | null; dbName: st
           <div className="space-y-0.5">
             <NavLink href="/smol" icon={LayoutDashboard} label="Overview" active={section === ""} />
             <NavLink href="/smol/analytics" icon={BarChart3} label="Analytics" active={section === "analytics"} />
+            <NavLink href="/smol/flagged" icon={Flag} label="Flagged stores" count={meta?.counts.flagged} active={section === "flagged"} />
             <NavLink href="/smol/quiet-sellers" icon={Hourglass} label="Quiet sellers" active={section === "quiet-sellers"} />
           </div>
         ) : null}

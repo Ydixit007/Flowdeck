@@ -249,7 +249,7 @@ export function CollectionView({
             <Input
               value={q}
               onChange={(event) => setQ(event.target.value)}
-              placeholder={`Search ${def.search.map((s) => s.split(".").pop()).join(", ")} or ID`}
+              placeholder={`Search ${def.search.map((s) => (s === "paymentConfig.upi.vpa" ? "UPI ID" : s.split(".").pop())).join(", ")} or ID`}
               className="h-8 pl-8 text-[13px]"
               aria-label={`Search ${def.label}`}
             />

@@ -107,6 +107,7 @@ const SELLER_COLLECTIONS = [
   "subscriptionevents",
   "adminactions",
   "sellernotes",
+  "scamreviews",
 ] as const;
 
 function r2Client() {

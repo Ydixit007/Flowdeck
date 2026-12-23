@@ -10,15 +10,88 @@ import { Textarea } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { AnnouncementDialog } from "@/components/smol/collection-view";
-import { useSmol, type Row } from "@/components/smol/smol-ui";
+import { Badge } from "@/components/ui/badge";
+import { CopyValue, badgeVariant, fmtDate, money, useSmol, useSmolFetch, type Row } from "@/components/smol/smol-ui";
 
 /** Superadmin actions on an open record: orders (SMOL-412) and announcements (SMOL-416). */
-export function RecordActions({ name, doc, onChanged }: { name: SmolCollectionName; doc: Row; onChanged: () => void }) {
+export function RecordActions({ name, doc, related, onChanged }: { name: SmolCollectionName; doc: Row; related: Record<string, unknown> | null; onChanged: () => void }) {
   const { role } = useSmol();
   if (role !== "superadmin") return null;
-  if (name === "orders") return <OrderActions doc={doc} onChanged={onChanged} />;
+  if (name === "orders")
+    return (
+      <>
+        <PaymentCheck doc={doc} sellerUpi={related?.upi as SellerUpi | undefined} />
+        <OrderActions doc={doc} onChanged={onChanged} />
+      </>
+    );
   if (name === "announcements") return <AnnouncementActions doc={doc} onChanged={onChanged} />;
   return null;
+}
+
+interface SellerUpi {
+  vpa?: string;
+  payeeName?: string;
+}
+
+/** The buyer's payment proof beside the seller's UPI ID, so the two can be compared. */
+function PaymentCheck({ doc, sellerUpi }: { doc: Row; sellerUpi?: SellerUpi }) {
+  const proof = doc.paymentProof as { screenshotUrl?: string; utr?: string; reviewStatus?: string; submittedAt?: string } | undefined;
+  const stored = proof?.screenshotUrl;
+  const external = !!stored && /^https?:/i.test(stored);
+  const { data, error } = useSmolFetch<{ url: string }>(stored && !external ? `/api/smol/admin/orders/${doc._id}/proof` : null);
+  const [broken, setBroken] = React.useState(false);
+  if (!proof && !sellerUpi?.vpa) return null;
+
+  // A buyer can submit any outside link, so only our own storage loads by itself.
+  const url = external ? stored : data?.url;
+  const showImage = !!url && !broken && (!external || url.startsWith("https://firebasestorage.googleapis.com/"));
+  return (
+    <section className="flex flex-wrap items-start gap-4 rounded-md border border-border p-3 text-[13px]" aria-label="Payment check">
+      {showImage ? (
+        <a href={url} target="_blank" rel="noreferrer" title="Open full size" className="shrink-0">
+          {/* eslint-disable-next-line @next/next/no-img-element -- short-lived signed link, can't be optimised */}
+          <img src={url} alt="Payment screenshot" referrerPolicy="no-referrer" onError={() => setBroken(true)} className="max-h-96 max-w-full rounded-md border border-border sm:max-w-64" />
+        </a>
+      ) : null}
+      <dl className="min-w-0 space-y-2">
+        {sellerUpi?.vpa ? (
+          <div>
+            <dt className="text-[12px] text-muted-foreground">Seller&apos;s UPI ID now</dt>
+            <dd className="break-all font-medium">
+              <CopyValue label="UPI ID" value={sellerUpi.vpa} />
+              {sellerUpi.payeeName ? <span className="font-normal text-muted-foreground"> · {sellerUpi.payeeName}</span> : null}
+            </dd>
+          </div>
+        ) : null}
+        <div>
+          <dt className="text-[12px] text-muted-foreground">Order total</dt>
+          <dd className="font-medium tabular-nums">{money(doc.totalAmount)}</dd>
+        </div>
+        {proof ? (
+          <div>
+            <dt className="text-[12px] text-muted-foreground">Payment proof</dt>
+            <dd className="flex flex-wrap items-center gap-2">
+              <Badge variant={badgeVariant(String(proof.reviewStatus))}>{String(proof.reviewStatus)}</Badge>
+              {fmtDate(proof.submittedAt)}
+            </dd>
+          </div>
+        ) : null}
+        {proof?.utr ? (
+          <div>
+            <dt className="text-[12px] text-muted-foreground">UTR</dt>
+            <dd className="break-all">
+              <CopyValue label="UTR" value={proof.utr} />
+            </dd>
+          </div>
+        ) : null}
+        {proof && !showImage ? (
+          <p className="text-muted-foreground">
+            {!stored ? "No screenshot, only a UTR." : error ? error : url ? <a href={url} target="_blank" rel="noreferrer" className="text-primary hover:underline">Open screenshot link</a> : "Loading screenshot…"}
+          </p>
+        ) : null}
+      </dl>
+    </section>
+  );
 }
 
 interface Pending {

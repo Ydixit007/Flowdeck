@@ -15,8 +15,12 @@ import {
   bucketKeys,
   canReadCollection,
   chartInterval,
+  flagReasons,
+  flagState,
   visibleCollection,
   type AdminRole,
+  type FlagState,
+  type ScamReview,
   type SmolCollectionName,
   type SmolInterval,
 } from "@/lib/smol-config";
@@ -257,9 +261,13 @@ export async function getSmolDoc(name: SmolCollectionName, id: string, role: Adm
       .limit(50)
       .toArray();
     related = { orders: markAbandoned(orders) };
+  } else if (name === "orders") {
+    const store = await db.collection("stores").findOne({ _id: doc.storeId }, { projection: { "paymentConfig.upi.vpa": 1, "paymentConfig.upi.payeeName": 1 } });
+    related = { upi: store?.paymentConfig?.upi ?? null };
   }
 
-  return { doc: toPlain(doc, name), related: toPlain(related), notes };
+  const review = name === "stores" ? toPlain(await db.collection("scamreviews").findOne({ storeId: doc._id }, { projection: { _id: 0, storeId: 0 } })) : undefined;
+  return { doc: toPlain(doc, name), related: toPlain(related), notes, review };
 }
 
 const SUB_STORE_FIELDS = Object.fromEntries(
@@ -294,6 +302,72 @@ async function loadSubscriptionHistory(now: Date, storeId?: mongoose.mongo.Objec
   return { ...history, activity: history.activity.map((row) => ({ ...row, name: names.get(row.storeId) })) };
 }
 
+const FLAG_ORDER: Record<FlagState, number> = { paused: 0, high: 1, medium: 2 };
+const flaggedAt = (review: ScamReview | null) => new Date(review?.hold?.pending ? (review.hold.at ?? 0) : (review?.firstFlaggedAt ?? review?.reviewedAt ?? 0)).getTime();
+
+/** Live stores waiting for a person: orders paused by the scam check, or flagged by the scout. */
+async function loadFlagged() {
+  const db = await smolDb();
+  const reviews = await db.collection("scamreviews").find({ $or: [{ level: { $in: ["high", "medium"] } }, { "hold.pending": true }] }).toArray();
+  const stores = await db
+    .collection("stores")
+    .find(
+      { status: { $nin: ["deleted", "disabled"] }, $or: [{ _id: { $in: reviews.map((r) => r.storeId) } }, { ordersHeld: true }] },
+      { projection: { storeName: 1, domain: 1, email: 1, phone: 1, countryCode: 1, instagram: 1, "paymentConfig.upi.vpa": 1, createdAt: 1, ordersHeld: 1 } },
+    )
+    .toArray();
+  const notes = await db.collection("sellernotes").find({ storeId: { $in: stores.map((s) => s._id) } }, { projection: { storeId: 1, tags: 1 } }).toArray();
+  const reviewBy = new Map(reviews.map((r) => [String(r.storeId), r as unknown as ScamReview]));
+  const tagsBy = new Map(notes.map((n) => [String(n.storeId), (n.tags ?? []) as string[]]));
+  return stores
+    .flatMap((store) => {
+      const review = reviewBy.get(String(store._id)) ?? null;
+      const state = flagState(store.ordersHeld, review, tagsBy.get(String(store._id)));
+      return state ? [{ store, state, review }] : [];
+    })
+    .sort((a, b) => FLAG_ORDER[a.state] - FLAG_ORDER[b.state] || flaggedAt(b.review) - flaggedAt(a.review));
+}
+
+/** Flagged stores with what a reviewer needs at a glance: reasons, order counts and the priciest products. */
+export async function flaggedStores() {
+  const db = await smolDb();
+  const flagged = await loadFlagged();
+  const match = { $match: { storeId: { $in: flagged.map((f) => f.store._id) } } };
+  const [orders, products] = await Promise.all([
+    db
+      .collection("orders")
+      .aggregate([match, { $group: { _id: "$storeId", orders: { $sum: { $cond: [isAbandoned, 0, 1] } }, paid: { $sum: { $cond: [{ $eq: ["$paymentStatus", "paid"] }, 1, 0] } } } }])
+      .toArray(),
+    db
+      .collection("products")
+      .aggregate([
+        match,
+        { $sort: { price: -1 } },
+        { $group: { _id: "$storeId", count: { $sum: 1 }, items: { $push: { name: "$name", price: "$price", image: { $ifNull: ["$primaryImage", { $arrayElemAt: ["$images", 0] }] } } } } },
+        { $set: { items: { $slice: ["$items", 6] } } },
+      ])
+      .toArray(),
+  ]);
+  const ordersBy = new Map(orders.map((row) => [String(row._id), row]));
+  const productsBy = new Map(products.map((row) => [String(row._id), row]));
+  return toPlain(
+    flagged.map(({ store, state, review }) => {
+      const id = String(store._id);
+      return {
+        ...store,
+        _id: id,
+        state,
+        reasons: flagReasons(review),
+        flaggedAt: flaggedAt(review) || null,
+        orders: num(ordersBy.get(id)?.orders),
+        paidOrders: num(ordersBy.get(id)?.paid),
+        productCount: num(productsBy.get(id)?.count),
+        products: (productsBy.get(id)?.items ?? []) as { name?: string; price?: number; image?: string }[],
+      };
+    }),
+  );
+}
+
 /** Sidebar counts + seller names, loaded once per shell mount and cached 60s. */
 export async function smolMeta(role: AdminRole) {
   const meta = await cached("meta", 60_000, loadMeta);
@@ -303,12 +377,13 @@ export async function smolMeta(role: AdminRole) {
 async function loadMeta() {
   const db = await smolDb();
   const names = Object.keys(SMOL_COLLECTIONS) as SmolCollectionName[];
-  const [counts, stores] = await Promise.all([
+  const [counts, stores, flagged] = await Promise.all([
     Promise.all(names.map((name) => db.collection(name).estimatedDocumentCount())),
     db.collection("stores").find({}, { projection: { storeName: 1, domain: 1 } }).sort({ storeName: 1 }).toArray(),
+    loadFlagged(),
   ]);
   return toPlain({
-    counts: Object.fromEntries(names.map((name, index) => [name, counts[index]])),
+    counts: { ...Object.fromEntries(names.map((name, index) => [name, counts[index]])), flagged: flagged.length } as Record<string, number>,
     stores: stores.map((store) => ({ id: store._id, name: store.storeName ?? store.domain ?? "Unnamed", domain: store.domain ?? "" })),
   });
 }

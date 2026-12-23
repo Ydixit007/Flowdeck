@@ -5,10 +5,10 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { formatDistanceToNow } from "date-fns";
-import { AtSign, ChevronDown, ExternalLink, Globe, Mail, Phone, Store, Trash2 } from "lucide-react";
+import { AtSign, ChevronDown, ExternalLink, Flag, Globe, IndianRupee, Mail, Phone, Store, Trash2 } from "lucide-react";
 import { api, qs } from "@/lib/client/api";
 import { cn } from "@/lib/utils";
-import { SMOL_COLLECTIONS, SMOL_LOW_BALANCE, type SmolCollectionName } from "@/lib/smol-config";
+import { SMOL_COLLECTIONS, SMOL_LOW_BALANCE, VERIFIED_TAG, flagReasons, flagState, type ScamReview, type SmolCollectionName } from "@/lib/smol-config";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -19,7 +19,7 @@ import { CollectionView } from "@/components/smol/collection-view";
 import { useSellerControls } from "@/components/smol/seller-controls";
 import { SellerNotes, type SellerNotesData } from "@/components/smol/seller-notes";
 import { SubscriptionActivity, type SubActivityRow } from "@/components/smol/subscription-activity";
-import { Kpi, Panel, RecordFields, badgeVariant, fmtDate, money, num, useSmol, useSmolFetch, useUrlState, type Row } from "@/components/smol/smol-ui";
+import { ContactLink, CopyValue, Kpi, Panel, StoreLink, RecordFields, badgeVariant, fmtDate, money, num, useSmol, useSmolFetch, useUrlState, type Row } from "@/components/smol/smol-ui";
 
 interface Related {
   counts: Record<string, number>;
@@ -56,7 +56,7 @@ const TABS: SmolCollectionName[] = [
 
 const PRIMARY_TABS = new Set(["overview", "orders", "products", "customers", "credittransactions", "admin"]);
 
-type Data = { doc: Row; related: Related | null; notes?: SellerNotesData | null };
+type Data = { doc: Row; related: Related | null; notes?: SellerNotesData | null; review?: ScamReview | null };
 
 /** One seller, everything they own: header with actions, tabbed body, internal notes in a side rail. */
 export function SellerView({ id }: { id: string }) {
@@ -113,6 +113,10 @@ function SellerPage({ id, data, reload }: { id: string; data: Data; reload: () =
   const customDomain = (doc.customDomain ?? null) as { hostname?: string; status?: string } | null;
   const instagram = typeof doc.instagram === "string" ? doc.instagram.replace(/^@/, "") : "";
   const balance = Number(credits.balance ?? 0);
+  const upi = (doc.paymentConfig as { upi?: { vpa?: string; payeeName?: string } } | undefined)?.upi;
+  const tags = data.notes?.tags ?? [];
+  const flag = superadmin && doc.status !== "deleted" && doc.status !== "disabled" ? flagState(doc.ordersHeld, data.review, tags) : null;
+  const reasons = flagReasons(data.review);
   const notes = <SellerNotes id={id} initial={data.notes} />;
 
   return (
@@ -132,14 +136,15 @@ function SellerPage({ id, data, reload }: { id: string; data: Data; reload: () =
             <h2 className="truncate text-xl font-semibold tracking-tight">{String(doc.storeName ?? "Unnamed store")}</h2>
             <Badge variant={badgeVariant(String(credits.plan ?? "free"))}>{String(credits.plan ?? "free")}</Badge>
             <Badge variant={badgeVariant(String(doc.status ?? "active"))}>{String(doc.status ?? "active")}</Badge>
+            {doc.ordersHeld === true ? <Badge variant="danger">orders paused</Badge> : null}
             {doc.loginBlocked === true ? <Badge variant="danger">login blocked</Badge> : null}
             {unlimited.enabled ? <Badge variant="primary">unlimited{unlimited.until ? ` until ${fmtDate(unlimited.until, "d MMM")}` : ""}</Badge> : null}
           </div>
           <div className="flex flex-wrap gap-x-4 gap-y-1 text-[12px] text-muted-foreground">
             {doc.domain ? (
-              <span className="inline-flex items-center gap-1">
+              <StoreLink domain={String(doc.domain)} className="inline-flex items-center gap-1">
                 <Globe className="size-3.5" /> {String(doc.domain)}
-              </span>
+              </StoreLink>
             ) : null}
             {customDomain?.hostname ? (
               <a href={`https://${customDomain.hostname}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 hover:text-primary">
@@ -148,15 +153,21 @@ function SellerPage({ id, data, reload }: { id: string; data: Data; reload: () =
               </a>
             ) : null}
             {doc.email ? (
-              <a href={`mailto:${String(doc.email)}`} className="inline-flex items-center gap-1 hover:text-primary">
+              <ContactLink kind="email" value={String(doc.email)} className="inline-flex items-center gap-1">
                 <Mail className="size-3.5" /> {String(doc.email)}
-              </a>
+              </ContactLink>
             ) : null}
             {doc.phone ? (
-              <span className="inline-flex items-center gap-1">
+              <ContactLink kind="phone" value={String(doc.phone)} countryCode={doc.countryCode} className="inline-flex items-center gap-1">
                 <Phone className="size-3.5" /> {doc.countryCode ? `+${String(doc.countryCode)} ` : ""}
                 {String(doc.phone)}
-              </span>
+              </ContactLink>
+            ) : null}
+            {upi?.vpa ? (
+              <CopyValue label="UPI ID" value={upi.vpa} className="inline-flex items-center gap-1">
+                <IndianRupee className="size-3.5" /> {upi.vpa}
+                {upi.payeeName ? ` (${upi.payeeName})` : ""}
+              </CopyValue>
             ) : null}
             {instagram ? (
               <a href={`https://instagram.com/${instagram}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 hover:text-primary">
@@ -172,10 +183,55 @@ function SellerPage({ id, data, reload }: { id: string; data: Data; reload: () =
         {superadmin ? controls.actions : null}
       </section>
 
+      {flag ? (
+        <section className="fd-panel space-y-3 border-destructive/40 p-4 text-[13px]" aria-label="Why this store is flagged">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0">
+              <h3 className="flex items-center gap-2 font-semibold">
+                <Flag className="size-4 text-destructive" />
+                {flag === "paused" ? "Orders are paused until you decide" : flag === "high" ? "Flagged: high risk" : "Flagged: worth a look"}
+              </h3>
+              <p className="text-[12px] text-muted-foreground">
+                {flag === "paused"
+                  ? `Paused by the scam check${data.review?.hold?.at ? ` on ${fmtDate(data.review.hold.at)}` : ""}. Buyers can see the store but can't order.`
+                  : `${data.review?.firstFlaggedAt ? `First flagged ${fmtDate(data.review.firstFlaggedAt)}. ` : ""}The store is still taking orders.`}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">{controls.decide}</div>
+          </div>
+          {reasons.length ? (
+            <ul className="list-disc space-y-1 pl-5">
+              {reasons.map((reason) => (
+                <li key={reason} className="break-words">
+                  {reason}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-muted-foreground">No reason was saved.</p>
+          )}
+          {tags.includes(VERIFIED_TAG) && flag !== "paused" ? (
+            <p className="text-[12px] text-muted-foreground">Marked genuine, but still listed: paid orders went wrong, or it shares details with a banned store.</p>
+          ) : null}
+          <div className="flex flex-wrap gap-x-4 gap-y-1 text-[12px]">
+            {doc.domain ? <StoreLink domain={String(doc.domain)} className="text-primary">Open store</StoreLink> : null}
+            <button type="button" className="text-primary hover:underline" onClick={() => switchTab("products")}>
+              Products
+            </button>
+            <button type="button" className="text-primary hover:underline" onClick={() => switchTab("orders")}>
+              Orders
+            </button>
+            <Link href="/smol/flagged" className="text-primary hover:underline">
+              All flagged stores
+            </Link>
+          </div>
+        </section>
+      ) : null}
+
       {related ? (
         <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
           <div className="min-w-0 space-y-4">
-            <nav className="flex items-center gap-1 border-b border-border" aria-label="Seller data">
+            <nav className="fd-no-scrollbar flex items-center gap-1 overflow-x-auto border-b border-border" aria-label="Seller data">
               {tabs.filter((t) => PRIMARY_TABS.has(t.key) || t.key === tab).map(({ key, label, count }) => {
                 const active = tab === key;
                 return (

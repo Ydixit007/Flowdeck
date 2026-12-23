@@ -2,9 +2,9 @@
 
 import * as React from "react";
 import { toast } from "sonner";
-import { Ban, Eye, LogOut, MoreHorizontal, Pencil, Power, RefreshCw, ShieldOff, SlidersHorizontal, Trash2, Unlink } from "lucide-react";
+import { Ban, Eye, LogOut, MoreHorizontal, Pencil, Power, RefreshCw, ShieldCheck, ShieldOff, SlidersHorizontal, Trash2, Unlink } from "lucide-react";
 import { api } from "@/lib/client/api";
-import { SMOL_PLAN_ORDER } from "@/lib/smol-config";
+import { SMOL_PLAN_ORDER, VERIFIED_TAG } from "@/lib/smol-config";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -30,6 +30,7 @@ export function useSellerControls({ id, doc, onChanged, erase }: { id: string; d
   const deletion = (doc.deletion ?? null) as { at?: string; mode?: string; by?: string; releasedPhone?: string } | null;
   const disabled = doc.status === "disabled";
   const blocked = doc.loginBlocked === true;
+  const held = doc.ordersHeld === true;
   const name = String(doc.storeName ?? "this seller");
 
   const [busy, setBusy] = React.useState(false);
@@ -64,6 +65,7 @@ export function useSellerControls({ id, doc, onChanged, erase }: { id: string; d
   if (deletion) {
     return {
       actions: null,
+      decide: null,
       dialogs: null,
       panel: (
       <Panel title="Deleted" description={`Soft-deleted ${fmtDate(deletion.at, "d MMM yyyy")}${deletion.by ? ` by ${deletion.by}` : ""}`}>
@@ -113,6 +115,14 @@ export function useSellerControls({ id, doc, onChanged, erase }: { id: string; d
             done: "Login blocked",
           },
     );
+  const confirmRelease = () =>
+    setConfirm({
+      title: `Allow orders for ${name}?`,
+      description: "The scam check paused this store's orders. Allow them only if the seller looks genuine: the check won't pause this store again.",
+      label: "Allow orders",
+      body: { op: "action", action: "release" },
+      done: `${name} can take orders again`,
+    });
   const confirmStatus = () =>
     setConfirm(
       disabled
@@ -125,6 +135,33 @@ export function useSellerControls({ id, doc, onChanged, erase }: { id: string; d
             done: `${name} disabled`,
           },
     );
+
+  // Reads the tags again first: saving replaces the whole list.
+  const markGenuine = async () => {
+    setBusy(true);
+    try {
+      const { notes } = await api.get<{ notes?: { tags?: string[] } | null }>(`/api/smol/stores/${id}`);
+      await api.post(`/api/smol/stores/${id}/notes`, { op: "tags", tags: [...new Set([...(notes?.tags ?? []), VERIFIED_TAG])] });
+      toast.success(`${name} marked genuine`);
+      onChanged();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not save");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /** The review panel's decision buttons. */
+  const decide = (
+    <>
+      <Button size="sm" disabled={busy} onClick={held ? confirmRelease : () => void markGenuine()}>
+        <ShieldCheck /> {held ? "Allow orders" : "Looks genuine"}
+      </Button>
+      <Button size="sm" variant="destructive" disabled={busy} onClick={confirmStatus}>
+        <Power /> Disable store
+      </Button>
+    </>
+  );
 
   const actions = (
     <div className="flex flex-wrap items-center gap-2">
@@ -346,7 +383,7 @@ export function useSellerControls({ id, doc, onChanged, erase }: { id: string; d
     </>
   );
 
-  return { actions, panel, dialogs };
+  return { actions, decide, panel, dialogs };
 }
 
 function Section({ title, hint, children }: { title: string; hint?: string; children: React.ReactNode }) {
