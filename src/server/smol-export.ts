@@ -1,7 +1,7 @@
 import "server-only";
 import { smolDb } from "@/lib/smol-db";
 import type { ExportTable, Row } from "@/lib/export-file";
-import { toPlain } from "@/server/smol";
+import { toPlain } from "@/lib/smol-config";
 import { hog, posthogConfigured } from "@/server/smol-posthog";
 
 // Full raw dump: every Mongo collection as stored (secrets masked) plus raw PostHog events and persons.

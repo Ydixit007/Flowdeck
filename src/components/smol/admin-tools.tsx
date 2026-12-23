@@ -3,11 +3,12 @@
 import * as React from "react";
 import { toast } from "sonner";
 import { api } from "@/lib/client/api";
+import { Mail } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Switch } from "@/components/ui/misc";
-import { fmtDate, num, useSmolFetch } from "@/components/smol/smol-ui";
+import { EmptyState, Skeleton, Switch } from "@/components/ui/misc";
+import { Panel, fmtDate, num, useSmolFetch } from "@/components/smol/smol-ui";
 
 // Superadmin tools backed by the backend admin API (SMOL-415, SMOL-418).
 
@@ -126,6 +127,68 @@ export function EmailBudget() {
       </form>
       <span className="text-[12px] text-muted-foreground">Brevo&apos;s own daily limit still applies; raising past it only makes sends fail there.</span>
     </section>
+  );
+}
+
+export const EMAIL_SETTINGS_URL = "/api/smol/admin/email-settings";
+export interface EmailSetting {
+  key: string;
+  group: string;
+  label: string;
+  hint: string;
+  locked: boolean;
+  enabled: boolean;
+}
+
+/** Which emails go out, for the whole platform; each switch saves at once. */
+export function EmailSettings() {
+  const { data, error } = useSmolFetch<EmailSetting[]>(EMAIL_SETTINGS_URL);
+  const [rows, setRows] = React.useState<EmailSetting[] | null>(null);
+  const [busy, setBusy] = React.useState(false);
+  const list = rows ?? data;
+
+  const toggle = async (row: EmailSetting) => {
+    setBusy(true);
+    try {
+      setRows(await api.post<EmailSetting[]>(EMAIL_SETTINGS_URL, { key: row.key, enabled: !row.enabled }));
+      toast.success(`"${row.label}" email is ${row.enabled ? "off" : "on"}`);
+    } catch (err) {
+      toast.error(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="mx-auto w-full max-w-[760px] space-y-4 p-3 sm:p-5">
+      <div>
+        <h2 className="text-lg font-semibold tracking-tight">Email settings</h2>
+        <p className="text-[12px] text-muted-foreground">Choose which emails go out. Changes save at once and apply to every store.</p>
+      </div>
+      {error ? (
+        <EmptyState icon={<Mail />} title="Could not load email settings" description={error} />
+      ) : !list ? (
+        <Skeleton className="h-96" />
+      ) : (
+        [...new Set(list.map((row) => row.group))].map((group) => (
+          <Panel key={group} title={group}>
+            <ul className="divide-y divide-border text-[13px]">
+              {list.filter((row) => row.group === group).map((row) => (
+                <li key={row.key}>
+                  <label className="flex cursor-pointer items-center gap-3 px-4 py-2.5 has-[:disabled]:cursor-default">
+                    <span className="min-w-0 flex-1">
+                      <span className="block font-medium">{row.label}</span>
+                      <span className="block text-[12px] text-muted-foreground">{row.hint}</span>
+                    </span>
+                    <Switch checked={row.enabled} disabled={row.locked || busy} onCheckedChange={() => void toggle(row)} aria-label={`${row.label} email`} />
+                  </label>
+                </li>
+              ))}
+            </ul>
+          </Panel>
+        ))
+      )}
+    </div>
   );
 }
 

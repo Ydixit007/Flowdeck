@@ -193,7 +193,7 @@ function SellerPage({ id, data, reload }: { id: string; data: Data; reload: () =
               </h3>
               <p className="text-[12px] text-muted-foreground">
                 {flag === "paused"
-                  ? `Paused by the scam check${data.review?.hold?.at ? ` on ${fmtDate(data.review.hold.at)}` : ""}. Buyers can see the store but can't order.`
+                  ? `Paused by ${data.review?.hold?.by ?? "the scam check"}${data.review?.hold?.at ? ` on ${fmtDate(data.review.hold.at)}` : ""}. Buyers can see the store but can't order.`
                   : `${data.review?.firstFlaggedAt ? `First flagged ${fmtDate(data.review.firstFlaggedAt)}. ` : ""}The store is still taking orders.`}
               </p>
             </div>

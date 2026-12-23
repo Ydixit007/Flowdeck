@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { MARKETING_STORE_FIELDS, SMOL_COLLECTIONS, bucketKeys, bucketOf, canReadCollection, chartInterval, flagReasons, flagState, groupSmallSigns, mediaRefs, periodRange, shiftDate, telHref, todayIST, visibleCollection, type SmolCollectionName } from "./smol-config";
+import { MARKETING_STORE_FIELDS, SMOL_COLLECTIONS, bucketKeys, bucketOf, canReadCollection, chartInterval, flagReasons, flagState, groupSmallSigns, mediaRefs, periodRange, shiftDate, telHref, toPlain, todayIST, visibleCollection, type SmolCollectionName } from "./smol-config";
 
 test("bucketKeys covers every day, Monday-week and month in range", () => {
   assert.deepEqual(bucketKeys("2026-09-29", "2026-10-01", "day"), ["2026-09-29", "2026-09-30", "2026-10-01"]);
@@ -83,6 +83,7 @@ test("flagReasons falls back to the hold's own signs only while it is pending", 
   assert.deepEqual(flagReasons({ reasons: ["Same UPI ID"], hold: { pending: true, codes: ["banned_link"] } }), ["Same UPI ID"]);
   assert.deepEqual(flagReasons({ reasons: [], hold: { pending: true, codes: ["banned_link"] } }), ["banned link"]);
   assert.deepEqual(flagReasons({ reasons: [], hold: { pending: false, codes: ["banned_link"] } }), []);
+  assert.deepEqual(flagReasons({ reasons: ["Same UPI ID"], hold: { pending: true, by: "a@b.in", reason: "Unclear" } }), ["Unclear", "Same UPI ID"], "an admin's own reason comes first");
 });
 
 test("telHref adds the country code only to bare 10-digit numbers", () => {
@@ -103,4 +104,18 @@ test("marketing reads only the sellers list, and only contact fields of it", () 
   }
   assert.ok(!stores.columns.some((c) => c.key === "credits.balance"));
   assert.deepEqual(visibleCollection("stores", "superadmin"), SMOL_COLLECTIONS.stores);
+});
+
+test("the OTP list reads the field the backend saves", () => {
+  assert.ok(SMOL_COLLECTIONS.otps.columns.some((column) => column.key === "phoneNumber"));
+  assert.deepEqual(SMOL_COLLECTIONS.otps.search, ["phoneNumber"]);
+});
+
+test("toPlain keeps theme colours and still masks secrets", () => {
+  const doc = { tokens: { primaryColor: "#000", token: "s" }, share: { token: "s" } };
+  for (const name of ["themes", "storelayoutrevisions"]) {
+    assert.deepEqual(toPlain(doc, name), { tokens: { primaryColor: "#000", token: "••••" }, share: { token: "••••" } });
+  }
+  assert.equal((toPlain(doc, "coupons") as Record<string, unknown>).tokens, "••••");
+  assert.deepEqual(toPlain({ otpCode: "1234", code: "1234" }, "otps"), { otpCode: "••••", code: "••••" });
 });

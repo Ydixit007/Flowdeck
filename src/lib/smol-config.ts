@@ -329,11 +329,10 @@ export const SMOL_COLLECTIONS = {
   otps: {
     label: "OTPs",
     group: "Platform",
-    search: ["phone", "email"],
+    search: ["phoneNumber"],
     filters: [],
     columns: [
-      { key: "phone", label: "Phone", kind: "phone" },
-      { key: "email", label: "Email", kind: "email" },
+      { key: "phoneNumber", label: "Phone", kind: "phone" },
       { key: "createdAt", label: "Created", kind: "date" },
       { key: "expiresAt", label: "Expires", kind: "date" },
     ],
@@ -360,6 +359,19 @@ export const MARKETING_STORE_FIELDS = new Set(["storeName", "domain", "email", "
 
 export const storeUrl = (domain: string) => `https://${domain}.smolbusiness.in`;
 
+const SENSITIVE_KEY = /secret|password|hash|token|enc$|^otp$/i;
+
+/** ObjectIds → hex, Dates → ISO, secrets masked. OTP codes are masked too. */
+export function toPlain<T>(value: T, collection?: string): T {
+  // In these two, `tokens` is the theme's colours and fonts, not a secret.
+  const themed = collection === "themes" || collection === "storelayoutrevisions";
+  return JSON.parse(
+    JSON.stringify(value, (key, v) =>
+      (SENSITIVE_KEY.test(key) && !(themed && key === "tokens")) || (collection === "otps" && (key === "code" || key === "otpCode")) ? "••••" : v,
+    ),
+  ) as T;
+}
+
 /** `tel:` link for a stored number; a bare 10-digit number gets the country code, India by default. */
 export function telHref(phone: string, countryCode?: unknown): string {
   const digits = phone.replace(/\D/g, "").replace(/^0+/, "");
@@ -374,7 +386,7 @@ export interface ScamReview {
   reasons?: string[];
   firstFlaggedAt?: string | Date;
   reviewedAt?: string | Date;
-  hold?: { at?: string | Date; codes?: string[]; pending?: boolean };
+  hold?: { at?: string | Date; codes?: string[]; pending?: boolean; by?: string; reason?: string };
 }
 
 /** Superadmins mark a store genuine with this tag; `verifiedAt` beside it says when, and the backend scout reads both. */
@@ -382,9 +394,13 @@ export const VERIFIED_TAG = "verified-ok";
 /** Mirrors ALWAYS_SHOW in smolBusiness-backend src/services/risk/scamSignals.ts: signs the tag can't silence. */
 const ALWAYS_SHOW = ["cancelled_after_payment", "paid_not_shipped", "banned_link"];
 
-/** Saved reasons; a later verdict can blank them, so a paused store falls back to the signs that paused it. */
-export const flagReasons = (review?: ScamReview | null): string[] =>
-  review?.reasons?.length ? review.reasons : review?.hold?.pending ? (review.hold.codes ?? []).map((code) => code.replace(/_/g, " ")) : [];
+/** An admin's own pause reason, then the saved ones; a later verdict can blank those, so a paused store falls back to the signs that paused it. */
+export const flagReasons = (review?: ScamReview | null): string[] => {
+  const hold = review?.hold?.pending ? review.hold : null;
+  const saved = review?.reasons ?? [];
+  if (hold?.reason) return [hold.reason, ...saved];
+  return saved.length ? saved : (hold?.codes ?? []).map((code) => code.replace(/_/g, " "));
+};
 
 export type FlagState = "paused" | "high" | "medium";
 
@@ -458,6 +474,7 @@ export const SMOL_PLAN_PRICES: Record<string, { monthly: number; annual: number 
 };
 /** Order lifecycle, in display order. `abandoned` is virtual: pending + stockReleased. */
 export const SMOL_ORDER_STATUSES = ["pending", "confirmed", "processing", "shipped", "delivered", "abandoned", "cancelled", "refunded"];
+export const isAbandonedOrder = (order: Record<string, unknown>) => order.status === "pending" && order.stockReleased === true;
 
 /** Backend ALLOWED_TRANSITIONS, for which buttons to offer; the backend still decides. */
 export const SMOL_ORDER_NEXT: Record<string, string[]> = {
@@ -576,3 +593,14 @@ export function mediaRefs(value: unknown, out = new Map<string, SmolMediaRef>())
   }
   return out;
 }
+
+/** Documents an admin can ask a seller for; same keys as the backend's KYC_DOCUMENTS (services/email/templates.ts). */
+export const KYC_DOCUMENTS = {
+  pan: "PAN card",
+  driving_licence: "Driving licence",
+  voter_id: "Voter ID",
+  passport: "Passport",
+  gst: "GST certificate",
+  cheque: "Cancelled cheque",
+  upi: "UPI app screenshot with name and UPI ID",
+};

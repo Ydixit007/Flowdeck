@@ -71,7 +71,7 @@ export async function setResolved(name: SmolCollectionName, id: string, resolved
 }
 
 /** Backend admin paths Flowdeck may reach; the backend re-validates every body. */
-export const ADMIN_API_PATH = /^(?:(?:stores|orders)\/[a-f\d]{24}\/[a-z]+|otp-limit(?:\/clear)?|email-budget|quiet-sellers|small-signs)$/;
+export const ADMIN_API_PATH = /^(?:(?:stores|orders)\/[a-f\d]{24}\/[a-z]+|otp-limit(?:\/clear)?|email-budget|email-settings|quiet-sellers|small-signs)$/;
 
 /** Seller and order controls run in smolBusiness-backend (it owns sessions, credit lots, stock and storefront purges). */
 export async function adminApi(path: string, init: { method: "GET" | "POST"; search?: string; body?: unknown; by: string }) {

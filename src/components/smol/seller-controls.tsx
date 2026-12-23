@@ -2,17 +2,17 @@
 
 import * as React from "react";
 import { toast } from "sonner";
-import { Ban, Eye, LogOut, MoreHorizontal, Pencil, Power, RefreshCw, ShieldCheck, ShieldOff, SlidersHorizontal, Trash2, Unlink } from "lucide-react";
+import { Ban, Eye, IdCard, LogOut, MoreHorizontal, PauseCircle, Pencil, Power, RefreshCw, ShieldCheck, ShieldOff, SlidersHorizontal, Trash2, Unlink } from "lucide-react";
 import { api } from "@/lib/client/api";
-import { SMOL_PLAN_ORDER } from "@/lib/smol-config";
+import { KYC_DOCUMENTS, SMOL_PLAN_ORDER } from "@/lib/smol-config";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { Input, Textarea } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Panel, Select, badgeVariant, fmtDate, type Row } from "@/components/smol/smol-ui";
+import { Panel, Select, badgeVariant, fmtDate, useSmolFetch, type Row } from "@/components/smol/smol-ui";
 import { Badge } from "@/components/ui/badge";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown";
-import { FeatureAccess, OtpLimit } from "@/components/smol/admin-tools";
+import { EMAIL_SETTINGS_URL, FeatureAccess, OtpLimit, type EmailSetting } from "@/components/smol/admin-tools";
 
 type Op = { op: "action" | "plan" | "credits" | "edit" | "domain"; [key: string]: unknown };
 interface Confirm {
@@ -21,7 +21,24 @@ interface Confirm {
   label: string;
   body: Op;
   done: string;
+  /** Asks for a reason the seller will read. */
+  reason?: "required" | "optional";
+  /** Lists the documents to ask for in the mail. */
+  documents?: "required" | "optional";
 }
+
+/** The backend's email key for each store action; a forced logout has none. */
+const ACTION_EMAIL: Record<string, string> = {
+  hold: "account.held",
+  release: "account.released",
+  kyc: "account.kyc",
+  disable: "account.disabled",
+  enable: "account.enabled",
+  block: "account.blocked",
+  unblock: "account.unblocked",
+  ban: "account.banned",
+  allow_resignup: "account.deleted",
+};
 
 /** Superadmin seller controls (header actions, Admin tab panel, dialogs); every change runs through the backend's admin API. */
 export function useSellerControls({ id, doc, onChanged, erase }: { id: string; doc: Row; onChanged: () => void; erase: React.ReactNode }) {
@@ -34,7 +51,14 @@ export function useSellerControls({ id, doc, onChanged, erase }: { id: string; d
   const name = String(doc.storeName ?? "this seller");
 
   const [busy, setBusy] = React.useState(false);
-  const [confirm, setConfirm] = React.useState<Confirm | null>(null);
+  const [confirm, openConfirm] = React.useState<Confirm | null>(null);
+  const [note, setNote] = React.useState("");
+  const [documents, setDocuments] = React.useState<string[]>(["pan"]);
+  const setConfirm = (next: Confirm | null) => {
+    openConfirm(next);
+    setNote("");
+    setDocuments(["pan"]);
+  };
   const [plan, setPlan] = React.useState(credits.plan ?? "free");
   const [endsAt, setEndsAt] = React.useState("");
   const [amount, setAmount] = React.useState("");
@@ -43,12 +67,17 @@ export function useSellerControls({ id, doc, onChanged, erase }: { id: string; d
   const [mode, setMode] = React.useState<"allow_resignup" | "ban">("allow_resignup");
   const [editing, setEditing] = React.useState(false);
   const [features, setFeatures] = React.useState(false);
+  const emails = useSmolFetch<EmailSetting[]>(confirm || deleting ? EMAIL_SETTINGS_URL : null).data;
+  const emailKey = deleting ? ACTION_EMAIL[mode] : confirm?.body.op === "action" ? ACTION_EMAIL[String(confirm.body.action)] : undefined;
+  const emailOn = emails?.find((row) => row.key === emailKey)?.enabled;
+  const emailNote = emailOn === undefined ? "" : emailOn ? " The seller gets an email." : " No email goes to the seller: it is off in Email settings.";
 
   const run = async ({ op, ...body }: Op, done: string) => {
     setBusy(true);
     try {
-      await api.post(`/api/smol/admin/stores/${id}/${op}`, body);
-      toast.success(done);
+      const { email } = (await api.post<{ email?: { sent: boolean; reason?: string } } | null>(`/api/smol/admin/stores/${id}/${op}`, body)) ?? {};
+      if (email && !email.sent && email.reason !== "turned_off") toast.warning(`${done}, but the email to the seller did not go out (${email.reason ?? "unknown"})`);
+      else toast.success(email?.sent ? `${done}. Seller emailed` : done);
       setConfirm(null);
       setDeleting(false);
       setEditing(false);
@@ -74,7 +103,7 @@ export function useSellerControls({ id, doc, onChanged, erase }: { id: string; d
             {deletion.mode === "ban"
               ? `Number ${String(doc.phone)} is banned from signing up again.`
               : `Number ${deletion.releasedPhone ?? "?"} was released and can sign up again.`}{" "}
-            All data is kept.
+            Images are cleared 7 days after deletion. Other data is kept.
           </p>
           {erase}
         </div>
@@ -101,6 +130,10 @@ export function useSellerControls({ id, doc, onChanged, erase }: { id: string; d
   const credit = Number(amount);
   const creditValid = Number.isInteger(credit) && credit !== 0;
 
+  const openDelete = () => {
+    setNote("");
+    setDeleting(true);
+  };
   const confirmLogout = () =>
     setConfirm({ title: `Log ${name} out everywhere?`, description: "Every session ends now. They can sign in again with an OTP.", label: "Log out", body: { op: "action", action: "logout" }, done: "Seller logged out everywhere" });
   const confirmBlock = () =>
@@ -112,26 +145,48 @@ export function useSellerControls({ id, doc, onChanged, erase }: { id: string; d
             description: "No OTP is sent and every session ends until you unblock them. The storefront keeps running.",
             label: "Block",
             body: { op: "action", action: "block" },
+            reason: "optional",
             done: "Login blocked",
           },
     );
   const confirmRelease = () =>
     setConfirm({
       title: `Allow orders for ${name}?`,
-      description: "The scam check paused this store's orders. Allow them only if the seller looks genuine: the check won't pause this store again.",
+      description: "Buyers can order again. Allow this only if the seller looks genuine: the scam check won't pause this store by itself again.",
       label: "Allow orders",
       body: { op: "action", action: "release" },
       done: `${name} can take orders again`,
     });
+  const confirmHold = () =>
+    setConfirm({
+      title: `Pause orders for ${name}?`,
+      description: "Buyers can still see the store but can't place new orders. The seller sees \"Your store is under review\" on their dashboard. You can allow orders again any time.",
+      label: "Pause orders",
+      body: { op: "action", action: "hold" },
+      reason: "required",
+      documents: "optional",
+      done: `Orders paused for ${name}`,
+    });
+  const confirmKyc = () =>
+    setConfirm({
+      title: `Ask ${name} for KYC?`,
+      description: `Asks the seller to reply with the documents you tick. ${held ? "Orders stay paused." : "This does not pause orders."}`,
+      label: "Send email",
+      body: { op: "action", action: "kyc" },
+      reason: "optional",
+      documents: "required",
+      done: `Asked ${name} for KYC`,
+    });
   const confirmStatus = () =>
     setConfirm(
       disabled
-        ? { title: `Enable ${name}?`, description: "The storefront comes back and checkout reopens.", label: "Enable", body: { op: "action", action: "enable" }, done: `${name} enabled` }
+        ? { title: `Enable ${name}?`, description: `The storefront comes back and checkout reopens.${held ? " This also ends the pause on orders." : ""}`, label: "Enable", body: { op: "action", action: "enable" }, done: `${name} enabled` }
         : {
             title: `Disable ${name}?`,
             description: "The storefront shows \"store unavailable\" and checkout is refused. Data is kept and the seller can still sign in.",
             label: "Disable",
             body: { op: "action", action: "disable" },
+            reason: "optional",
             done: `${name} disabled`,
           },
     );
@@ -155,6 +210,14 @@ export function useSellerControls({ id, doc, onChanged, erase }: { id: string; d
       <Button size="sm" disabled={busy} onClick={held ? confirmRelease : () => void markGenuine()}>
         <ShieldCheck /> {held ? "Allow orders" : "Looks genuine"}
       </Button>
+      <Button size="sm" variant="secondary" disabled={busy} onClick={confirmKyc}>
+        <IdCard /> Ask for KYC
+      </Button>
+      {held ? null : (
+        <Button size="sm" variant="secondary" disabled={busy} onClick={confirmHold}>
+          <PauseCircle /> Pause orders
+        </Button>
+      )}
       <Button size="sm" variant="destructive" disabled={busy} onClick={confirmStatus}>
         <Power /> Disable store
       </Button>
@@ -185,11 +248,19 @@ export function useSellerControls({ id, doc, onChanged, erase }: { id: string; d
           <DropdownMenuItem onSelect={confirmBlock}>
             {blocked ? <ShieldOff /> : <Ban />} {blocked ? "Unblock login" : "Block login"}
           </DropdownMenuItem>
+          <DropdownMenuItem onSelect={confirmKyc}>
+            <IdCard /> Ask for KYC
+          </DropdownMenuItem>
+          {disabled ? null : (
+            <DropdownMenuItem onSelect={held ? confirmRelease : confirmHold}>
+              {held ? <ShieldCheck /> : <PauseCircle />} {held ? "Allow orders" : "Pause orders"}
+            </DropdownMenuItem>
+          )}
           <DropdownMenuItem onSelect={confirmStatus}>
             <Power /> {disabled ? "Enable store" : "Disable store"}
           </DropdownMenuItem>
           <DropdownMenuSeparator />
-          <DropdownMenuItem destructive onSelect={() => setDeleting(true)}>
+          <DropdownMenuItem destructive onSelect={openDelete}>
             <Trash2 /> Delete seller
           </DropdownMenuItem>
         </DropdownMenuContent>
@@ -301,7 +372,7 @@ export function useSellerControls({ id, doc, onChanged, erase }: { id: string; d
           <Button size="sm" variant="secondary" disabled={busy} onClick={confirmStatus}>
             <Power /> {disabled ? "Enable store" : "Disable store"}
           </Button>
-          <Button size="sm" variant="destructive" disabled={busy} onClick={() => setDeleting(true)}>
+          <Button size="sm" variant="destructive" disabled={busy} onClick={openDelete}>
             <Trash2 /> Delete seller
           </Button>
           {erase}
@@ -317,13 +388,42 @@ export function useSellerControls({ id, doc, onChanged, erase }: { id: string; d
         <DialogContent>
           <DialogHeader>
             <DialogTitle>{confirm?.title}</DialogTitle>
-            <DialogDescription>{confirm?.description}</DialogDescription>
+            <DialogDescription>
+              {confirm?.description}
+              {emailNote}
+            </DialogDescription>
           </DialogHeader>
+          {confirm?.reason ? (
+            <DialogBody className="space-y-3 text-[13px]">
+              <ReasonField value={note} onChange={setNote} required={confirm.reason === "required"} emailed={emailOn !== false} />
+              {confirm.documents && emailOn !== false ? (
+                <fieldset className="space-y-1.5">
+                  <legend className="mb-1.5 font-medium">Documents to ask for{confirm.documents === "optional" ? " (optional)" : ""}</legend>
+                  {Object.entries(KYC_DOCUMENTS).map(([key, label]) => (
+                    <label key={key} className="flex cursor-pointer items-start gap-2">
+                      <input
+                        type="checkbox"
+                        checked={documents.includes(key)}
+                        onChange={(event) => setDocuments((prev) => (event.target.checked ? [...prev, key] : prev.filter((k) => k !== key)))}
+                        className="mt-0.5"
+                      />
+                      {label}
+                    </label>
+                  ))}
+                  <p className="text-[12px] text-muted-foreground">The seller replies to support@smolbusiness.in.</p>
+                </fieldset>
+              ) : null}
+            </DialogBody>
+          ) : null}
           <DialogFooter>
             <Button variant="ghost" onClick={() => setConfirm(null)} disabled={busy}>
               Cancel
             </Button>
-            <Button onClick={() => confirm && void run(confirm.body, confirm.done)} loading={busy}>
+            <Button
+              onClick={() => confirm && void run({ ...confirm.body, ...(note.trim() ? { reason: note.trim() } : {}), ...(confirm.documents ? { documents: emailOn === false ? [] : documents } : {}) }, confirm.done)}
+              disabled={(confirm?.reason === "required" && !note.trim()) || (confirm?.documents === "required" && !documents.length)}
+              loading={busy}
+            >
               {confirm?.label}
             </Button>
           </DialogFooter>
@@ -349,7 +449,7 @@ export function useSellerControls({ id, doc, onChanged, erase }: { id: string; d
           <DialogHeader>
             <DialogTitle>Delete {name}?</DialogTitle>
             <DialogDescription>
-              The store disappears for the seller and buyers and every session ends. All data is kept, and a gateway subscription is cancelled. Use Erase all data for a real removal request.
+              The store disappears for the seller and buyers and every session ends. Images are cleared after 7 days and cannot be brought back. Other data is kept, and a gateway subscription is cancelled. Payment screenshots stay.{emailNote} Use Erase all data for a real removal request.
             </DialogDescription>
           </DialogHeader>
           <DialogBody className="space-y-2 text-[13px]" role="radiogroup" aria-label="Phone number">
@@ -367,12 +467,13 @@ export function useSellerControls({ id, doc, onChanged, erase }: { id: string; d
                 </span>
               </label>
             ))}
+            {mode === "ban" ? <ReasonField value={note} onChange={setNote} emailed={emailOn !== false} /> : null}
           </DialogBody>
           <DialogFooter>
             <Button variant="ghost" onClick={() => setDeleting(false)} disabled={busy}>
               Cancel
             </Button>
-            <Button variant="destructive" onClick={() => void run({ op: "action", action: "delete", mode }, `${name} deleted`)} loading={busy}>
+            <Button variant="destructive" onClick={() => void run({ op: "action", action: "delete", mode, ...(mode === "ban" && note.trim() ? { reason: note.trim() } : {}) }, `${name} deleted`)} loading={busy}>
               Delete seller
             </Button>
           </DialogFooter>
@@ -390,6 +491,16 @@ function Section({ title, hint, children }: { title: string; hint?: string; chil
       <h3 className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">{title}</h3>
       {children}
       {hint ? <p className="text-[12px] text-muted-foreground">{hint}</p> : null}
+    </div>
+  );
+}
+
+function ReasonField({ value, onChange, required, emailed }: { value: string; onChange: (value: string) => void; required?: boolean; emailed: boolean }) {
+  return (
+    <div className="space-y-1">
+      <Label htmlFor="seller-reason">Reason{required ? "" : " (optional)"}</Label>
+      <Textarea id="seller-reason" value={value} onChange={(event) => onChange(event.target.value)} maxLength={300} rows={3} placeholder="Your products do not say what the buyer gets." />
+      <p className="text-[12px] text-muted-foreground">{emailed ? "The seller will read this in the email." : "Only admins see this."}</p>
     </div>
   );
 }

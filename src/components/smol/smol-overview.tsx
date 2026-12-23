@@ -139,9 +139,13 @@ export function SmolOverview() {
           </Bento>
           <Bento className="xl:col-span-3" title="Seller retention">
             <Metric
-              value={pctText(out.retention ? rate(out.retention.kept, out.retention.base) : null)}
-              bar={out.retention ? rate(out.retention.kept, out.retention.base) : null}
-              caption={out.retention ? `${num(out.retention.kept)} of ${num(out.retention.base)} kept selling` : "Pick a period to compare"}
+              value={pctText(rate(out.retention.kept, out.retention.base))}
+              bar={rate(out.retention.kept, out.retention.base)}
+              caption={
+                out.retention.base
+                  ? `${num(out.retention.kept)} of ${num(out.retention.base)} logged in${out.retention.since ? ` · tracked from ${fmtDate(`${out.retention.since}T00:00:00`, "d MMM")}` : ""}`
+                  : "No sellers from before this period"
+              }
             />
           </Bento>
           <Bento className="xl:col-span-3" title="Recurring revenue" action={<MoneyChange value={sub.period.netMrrChange} />}>
@@ -450,16 +454,10 @@ function todo(data: SmolIntel, flagged: number, listHref: (name: string, extra?:
   for (const s of data.subscriptions.list.filter((row) => row.status === "past_due")) {
     items.push({ label: `${s.name ?? "Seller"} past due`, value: s.plan, href: sellerHref(String(s.storeId)), tone: "danger" });
   }
-  if (a.pendingVerification)
-    items.push({
-      label: "UPI to verify",
-      value: num(a.pendingVerification),
-      href: listHref("orders", { f: ["status:pending", "paymentStatus:pending", "paymentInfo.method:upi_manual"] }, false),
-      tone: "warning",
-    });
+  const openList = (name: string) => listHref(name, { f: "resolvedAt:open" }, false);
+  if (a.openContacts) items.push({ label: "Seller messages to answer", value: num(a.openContacts), href: openList("contacts"), tone: "warning" });
   if (a.lowBalanceCount) items.push({ label: "Low on credits", value: num(a.lowBalanceCount), href: "/smol/stores?sort=credits.balance&dir=asc", tone: "warning" });
-  if (a.pendingBilling.count) items.push({ label: "Unfinished checkouts", value: num(a.pendingBilling.count), href: listHref("billingorders", { f: "status:pending" }, false), tone: "info" });
-  if (a.pendingReviews) items.push({ label: "Reviews to approve", value: num(a.pendingReviews), href: listHref("reviews", { f: "status:pending" }, false), tone: "info" });
+  if (a.openRequests) items.push({ label: "Open feature requests", value: num(a.openRequests), href: openList("featurerequests"), tone: "info" });
   for (const r of data.subscriptions.dueSoon) {
     items.push({ label: `${r.name ?? "Seller"} renews ${fmtDate(r.dueAt, "d MMM")}`, value: String(r.plan ?? ""), href: sellerHref(r.storeId), tone: "info" });
   }

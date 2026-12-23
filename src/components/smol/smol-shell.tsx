@@ -47,6 +47,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { ThemeToggle } from "@/components/layout/theme-toggle";
 import { RecordDialog, SmolContext, type SmolMeta } from "@/components/smol/smol-ui";
 import { RecordActions } from "@/components/smol/record-actions";
+import { recordDetails } from "@/components/smol/record-details-more";
 import { CommandPalette, type PaletteLink } from "@/components/smol/command-palette";
 
 const ICONS: Record<SmolCollectionName, LucideIcon> = {
@@ -84,7 +85,7 @@ function crumbs(pathname: string, storeName: (id: string) => string): Crumb[] {
   if (!section) return [{ label: "Overview" }];
   if (section === "seller") return [{ label: "Sellers", href: "/smol/stores" }, { label: id ? storeName(id) : "Seller" }];
   if (section === "content") return id ? [{ label: "Website content", href: "/smol/content" }, { label: id === "new" ? "New" : "Edit" }] : [{ label: "Website content" }];
-  const fixed: Record<string, string> = { analytics: "Analytics", "quiet-sellers": "Quiet sellers", flagged: "Flagged stores", admins: "Admins", account: "Account" };
+  const fixed: Record<string, string> = { analytics: "Analytics", "quiet-sellers": "Quiet sellers", flagged: "Flagged stores", "email-settings": "Email settings", admins: "Admins", account: "Account" };
   return [{ label: fixed[section] ?? SMOL_COLLECTIONS[section as SmolCollectionName]?.label ?? "SmolBusiness" }];
 }
 
@@ -101,7 +102,12 @@ function paletteLinks(role: AdminRole): PaletteLink[] {
       : []),
     ...NAMES.filter((name) => canReadCollection(role, name)).map((name) => ({ label: SMOL_COLLECTIONS[name].label, href: `/smol/${name}`, icon: ICONS[name], group: "Pages" })),
     { label: "Website content", href: "/smol/content", icon: FileText, group: "Pages" },
-    ...(superadmin ? [{ label: "Admins", href: "/smol/admins", icon: ShieldCheck, group: "Pages" }] : []),
+    ...(superadmin
+      ? [
+          { label: "Email settings", href: "/smol/email-settings", icon: Mail, group: "Pages" },
+          { label: "Admins", href: "/smol/admins", icon: ShieldCheck, group: "Pages" },
+        ]
+      : []),
     { label: "Account", href: "/smol/account", icon: UserRound, group: "Pages" },
   ];
 }
@@ -173,8 +179,8 @@ export function SmolShell({
       <RecordDialog
         target={record}
         onClose={() => setRecord(null)}
-        onOpen={(name, id) => setRecord({ name, id })}
-        actions={(name, doc, reload, related) => <RecordActions name={name} doc={doc} related={related} onChanged={reload} />}
+        actions={(name, doc, reload) => <RecordActions name={name} doc={doc} onChanged={reload} />}
+        details={recordDetails}
       />
     </SmolContext.Provider>
   );
@@ -262,7 +268,8 @@ function SmolSidebar({ meta, dbName, role }: { meta: SmolMeta | null; dbName: st
         </div>
         {superadmin ? (
           <div className="space-y-0.5">
-            <p className="px-2.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/80">Team</p>
+            <p className="px-2.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/80">Settings</p>
+            <NavLink href="/smol/email-settings" icon={Mail} label="Email settings" active={section === "email-settings"} />
             <NavLink href="/smol/admins" icon={ShieldCheck} label="Admins" active={section === "admins"} />
           </div>
         ) : null}

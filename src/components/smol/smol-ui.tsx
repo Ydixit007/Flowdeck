@@ -18,9 +18,9 @@ import {
   type AdminRole,
   type SmolCollectionName,
   type SmolColumn,
+  isAbandonedOrder,
 } from "@/lib/smol-config";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { Input, NativeSelect } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/misc";
 import { Dialog, DialogBody, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -516,22 +516,35 @@ export function RecordFields({ doc }: { doc: Row }) {
   );
 }
 
-export function recordTitle(doc: Row): string {
-  const name = [doc.firstName, doc.lastName].filter(Boolean).join(" ");
-  return String(doc.storeName ?? doc.orderNumber ?? doc.name ?? doc.code ?? doc.title ?? doc.label ?? (name || doc._id));
+export function recordTitle(name: SmolCollectionName, doc: Row): string {
+  const fullName = [doc.firstName, doc.lastName].filter(Boolean).join(" ");
+  const amount = Number(doc.amount);
+  const theme = getPath(doc, "layout.theme");
+  const own: Partial<Record<SmolCollectionName, unknown>> = {
+    reviews: doc.customerName && `Review by ${doc.customerName}`,
+    credittransactions: `${amount > 0 ? "+" : ""}${num(amount)} credits`,
+    billingorders: doc.invoiceNumber || (doc.planKey ? `${doc.planKey} plan` : doc.packKey && `${doc.packKey} pack`),
+    storelayoutrevisions: theme && `${theme} layout`,
+    adminactions: doc.action && String(doc.action).replace(/[._]/g, " "),
+    otps: doc.phoneNumber && `OTP for ${doc.phoneNumber}`,
+    emailbudgets: doc.day,
+    featurerequests: doc.title,
+  };
+  return String(own[name] || (doc.storeName ?? doc.orderNumber ?? doc.name ?? doc.code ?? doc.title ?? doc.label ?? (fullName || doc._id)));
 }
 
 export function RecordDialog({
   target,
   onClose,
-  onOpen,
   actions,
+  details,
 }: {
   target: { name: SmolCollectionName; id: string } | null;
   onClose: () => void;
-  onOpen: (name: SmolCollectionName, id: string) => void;
   /** Per-collection admin actions, injected so this file stays free of them. */
-  actions?: (name: SmolCollectionName, doc: Row, reload: () => void, related: Record<string, unknown> | null) => React.ReactNode;
+  actions?: (name: SmolCollectionName, doc: Row, reload: () => void) => React.ReactNode;
+  /** A readable layout for some collections; null shows the plain fields. */
+  details?: (name: SmolCollectionName, doc: Row, related: Record<string, unknown> | null) => React.ReactNode;
 }) {
   const { storeName } = useSmol();
   const fetched = useSmolFetch<{ doc: Row; related: Record<string, unknown> | null }>(target ? `/api/smol/${target.name}/${target.id}` : null);
@@ -540,63 +553,30 @@ export function RecordDialog({
   const error = fetched.error;
   const doc = data?.doc;
   const storeId = doc && typeof doc.storeId === "string" ? doc.storeId : null;
-  const customerOrders = data?.related?.orders as Row[] | undefined;
+  const layout = doc && target ? details?.(target.name, doc, data?.related ?? null) : null;
+  const status = target?.name === "orders" && doc && isAbandonedOrder(doc) ? "abandoned" : doc?.status;
 
   return (
     <Dialog open={Boolean(target)} onOpenChange={(next) => (next ? undefined : onClose())}>
-      <DialogContent size="xl" className="max-h-[90dvh] overflow-hidden">
+      <DialogContent size="xl" className={cn("flex max-h-[90dvh] flex-col overflow-hidden", layout && "max-w-5xl")}>
         <DialogHeader>
-          <DialogTitle className="flex flex-wrap items-center gap-2 pr-8">
-            <span className="truncate">{doc ? recordTitle(doc) : "Loading…"}</span>
+          <DialogTitle className="flex flex-wrap items-center gap-2 pr-16">
+            <span className="truncate">{doc && target ? recordTitle(target.name, doc) : "Loading…"}</span>
             {target ? <Badge variant="outline">{SMOL_COLLECTIONS[target.name].label}</Badge> : null}
-            {typeof doc?.status === "string" ? <Badge variant={badgeVariant(doc.status)}>{doc.status}</Badge> : null}
+            {typeof status === "string" ? <Badge variant={badgeVariant(status)}>{status}</Badge> : null}
           </DialogTitle>
+          {storeId ? (
+            <Link href={sellerHref(storeId)} onClick={onClose} className="mt-1 inline-flex items-center gap-1.5 text-[13px] text-muted-foreground hover:text-primary hover:underline">
+              <Store className="size-3.5" /> {storeName(storeId)}
+            </Link>
+          ) : null}
         </DialogHeader>
-        <DialogBody className="fd-scroll-thin max-h-[75dvh] space-y-4 overflow-y-auto">
+        {doc && target && actions ? actions(target.name, doc, () => void fetched.reload()) : null}
+        <DialogBody className="fd-scroll-thin min-h-0 flex-1 space-y-4 overflow-y-auto">
           {error ? <p className="text-[13px] text-destructive">{error}</p> : null}
           {!doc && !error ? <Skeleton className="h-40 w-full" /> : null}
 
-          {doc && target && actions ? actions(target.name, doc, () => void fetched.reload(), data?.related ?? null) : null}
-
-          {storeId ? (
-            <Button asChild variant="secondary" size="sm" onClick={onClose}>
-              <Link href={sellerHref(storeId)}>
-                <Store /> {storeName(storeId)}
-              </Link>
-            </Button>
-          ) : null}
-
-          {customerOrders && doc ? (
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <p className="text-[13px] font-semibold">Orders ({customerOrders.length})</p>
-                <Button asChild variant="link" size="sm" onClick={onClose}>
-                  <Link href={`/smol/orders?storeId=${storeId ?? ""}&phone=${encodeURIComponent(String(doc.phone))}`}>
-                    Open in Orders
-                  </Link>
-                </Button>
-              </div>
-              <ul className="divide-y divide-border rounded-md border border-border">
-                {customerOrders.map((order) => (
-                  <li key={order._id}>
-                    <button
-                      type="button"
-                      onClick={() => onOpen("orders", order._id)}
-                      className="flex w-full items-center gap-3 px-3 py-1.5 text-left text-[13px] hover:bg-muted/50"
-                    >
-                      <span className="flex-1 font-medium">{String(order.orderNumber)}</span>
-                      <span className="text-[12px] text-muted-foreground">{fmtDate(order.createdAt, "d MMM yy")}</span>
-                      <Badge variant={badgeVariant(String(order.paymentStatus))}>{String(order.paymentStatus)}</Badge>
-                      <Badge variant={badgeVariant(String(order.status))}>{String(order.status)}</Badge>
-                      <span className="w-16 text-right tabular-nums">{money(order.totalAmount)}</span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ) : null}
-
-          {doc ? <RecordFields doc={doc} /> : null}
+          {layout ?? (doc ? <RecordFields doc={doc} /> : null)}
         </DialogBody>
       </DialogContent>
     </Dialog>

@@ -1,5 +1,6 @@
 import { fail, handleError, ok, parseBody } from "@/lib/api";
-import { requireAdmin, toPlain } from "@/server/smol";
+import { toPlain } from "@/lib/smol-config";
+import { requireAdmin } from "@/server/smol";
 import { sellerNotesInput, updateSellerNotes } from "@/server/smol-admin";
 
 /** Sellers only: add, edit or delete an internal note, or replace the tags (superadmin). */

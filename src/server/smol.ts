@@ -17,6 +17,8 @@ import {
   chartInterval,
   flagReasons,
   flagState,
+  isAbandonedOrder,
+  toPlain,
   visibleCollection,
   type AdminRole,
   type FlagState,
@@ -29,8 +31,6 @@ const { ObjectId } = mongoose.mongo;
 type Filter = mongoose.mongo.Filter<mongoose.mongo.Document>;
 
 // Read-only by design: the only writes live in smol-admin.ts.
-
-const SENSITIVE_KEY = /secret|password|hash|token|enc$|^otp$/i;
 
 export type AdminUser = AuthUser & { role: AdminRole };
 
@@ -52,15 +52,6 @@ export function assertCanRead(user: AdminUser, name: SmolCollectionName): void {
 }
 
 const MARKETING_PROJECTION = Object.fromEntries([...MARKETING_STORE_FIELDS].map((key) => [key, 1]));
-
-/** ObjectIds → hex, Dates → ISO, secrets masked. OTP codes are masked too. */
-export function toPlain<T>(value: T, collection?: string): T {
-  return JSON.parse(
-    JSON.stringify(value, (key, v) =>
-      SENSITIVE_KEY.test(key) || (collection === "otps" && key === "code") ? "••••" : v,
-    ),
-  ) as T;
-}
 
 const IST = "Asia/Kolkata";
 const dayStart = (date: string) => new Date(`${date}T00:00:00.000+05:30`);
@@ -87,7 +78,7 @@ const isAbandoned = { $and: [{ $eq: ["$status", "pending"] }, { $eq: ["$stockRel
 
 /** Shows abandoned carts as such instead of "pending"; mutates rows fetched with `stockReleased`. */
 function markAbandoned<T extends mongoose.mongo.Document[]>(rows: T): T {
-  for (const row of rows) if (row.status === "pending" && row.stockReleased === true) row.status = "abandoned";
+  for (const row of rows) if (isAbandonedOrder(row)) row.status = "abandoned";
   return rows;
 }
 
@@ -148,6 +139,8 @@ export async function listSmol(name: SmolCollectionName, query: SmolListQuery, r
     if (query.to) range.$lte = dayEnd(query.to);
     and.push({ createdAt: range });
   }
+  // Deleted sellers show only when asked for by status.
+  if (name === "stores" && !and.some((clause) => "status" in clause)) and.push(LIVE_STORE);
   const filter: Filter = and.length ? { $and: and } : {};
 
   const sortable = new Set<string>(def.columns.map((column) => column.key));
@@ -264,6 +257,11 @@ export async function getSmolDoc(name: SmolCollectionName, id: string, role: Adm
   } else if (name === "orders") {
     const store = await db.collection("stores").findOne({ _id: doc.storeId }, { projection: { "paymentConfig.upi.vpa": 1, "paymentConfig.upi.payeeName": 1 } });
     related = { upi: store?.paymentConfig?.upi ?? null };
+  } else if (name === "reviews" && doc.productId) {
+    related = { product: await db.collection("products").findOne({ _id: doc.productId }, { projection: { name: 1, primaryImage: 1, images: { $slice: 1 } } }) };
+  } else if (name === "coupons") {
+    const ids = [doc.productIds, doc.excludeProductIds].flatMap((list) => (Array.isArray(list) ? list.slice(0, 50) : []));
+    related = { products: ids.length ? await db.collection("products").find({ _id: { $in: ids } }, { projection: { name: 1 } }).toArray() : [] };
   }
 
   const review = name === "stores" ? toPlain(await db.collection("scamreviews").findOne({ storeId: doc._id }, { projection: { _id: 0, storeId: 0 } })) : undefined;
@@ -378,7 +376,7 @@ async function loadMeta() {
   const db = await smolDb();
   const names = Object.keys(SMOL_COLLECTIONS) as SmolCollectionName[];
   const [counts, stores, flagged] = await Promise.all([
-    Promise.all(names.map((name) => db.collection(name).estimatedDocumentCount())),
+    Promise.all(names.map((name) => name === "stores" ? db.collection(name).countDocuments(LIVE_STORE) : db.collection(name).estimatedDocumentCount())),
     db.collection("stores").find({}, { projection: { storeName: 1, domain: 1 } }).sort({ storeName: 1 }).toArray(),
     loadFlagged(),
   ]);
@@ -400,6 +398,8 @@ export const smolIntelQuery = z
 export type SmolIntelQuery = z.infer<typeof smolIntelQuery>;
 
 const DAY_MS = 86_400_000;
+/** Seller logins are only recorded from this IST date. */
+const LOGIN_TRACKED_FROM = "2026-12-09";
 
 /** Mongo expression producing the same keys as bucketOf. */
 function bucketExpr(field: string, interval: SmolInterval) {
@@ -493,7 +493,7 @@ async function loadIntel(query: Omit<SmolIntelQuery, "fresh">) {
   const lowBalance = { $match: { "credits.balance": { $lte: SMOL_LOW_BALANCE }, $nor: [unlimitedNow] } };
   const expiresAt = { $ifNull: ["$expiresAt", null] };
 
-  const [o, l, b, c, st, pendingVerification, pendingReviews, recentOrders, subs, journeyStores, productStores, paidStores] = await Promise.all([
+  const [o, l, b, c, st, openContacts, openRequests, recentOrders, subs, journeyStores, productStores, paidStores] = await Promise.all([
     db
       .collection("orders")
       .aggregate([
@@ -514,7 +514,6 @@ async function loadIntel(query: Omit<SmolIntelQuery, "fresh">) {
                   sellingStores: { $addToSet: { $cond: [isPaid, "$storeId", "$$REMOVE"] } },
                 },
               },
-              { $set: { sellingStores: { $size: "$sellingStores" } } },
             ],
             byStore: [
               cur,
@@ -590,7 +589,7 @@ async function loadIntel(query: Omit<SmolIntelQuery, "fresh">) {
     db
       .collection("billingorders")
       .aggregate([
-        { $match: { $or: [scan.$match, { status: "pending" }] } },
+        scan,
         {
           $facet: {
             current: [cur, ...billingTotals],
@@ -599,10 +598,6 @@ async function loadIntel(query: Omit<SmolIntelQuery, "fresh">) {
               cur,
               paidOnly,
               { $group: { _id: bucket, billingRevenue: { $sum: "$amount" }, creditsBought: { $sum: "$creditsToGrant" } } },
-            ],
-            pending: [
-              { $match: { status: "pending" } },
-              { $group: { _id: null, count: { $sum: 1 }, amount: { $sum: "$amount" } } },
             ],
           },
         },
@@ -648,13 +643,9 @@ async function loadIntel(query: Omit<SmolIntelQuery, "fresh">) {
         },
       ])
       .next(),
-    db.collection("orders").countDocuments({
-      status: "pending",
-      paymentStatus: "pending",
-      "paymentInfo.method": "upi_manual",
-      stockReleased: { $ne: true },
-    }),
-    db.collection("reviews").countDocuments({ status: "pending" }),
+    // Same meaning as the lists' "open" filter: no resolvedAt.
+    db.collection("contacts").countDocuments({ resolvedAt: null }),
+    db.collection("featurerequests").countDocuments({ resolvedAt: null }),
     db
       .collection("orders")
       .find(NOT_ABANDONED, {
@@ -674,7 +665,7 @@ async function loadIntel(query: Omit<SmolIntelQuery, "fresh">) {
       .toArray(),
     loadSubscriptionHistory(now),
     // ponytail: whole-collection scans for the seller journey; precompute per store once there are thousands of sellers.
-    stores.find(LIVE_STORE, { projection: STORE_CARD }).toArray(),
+    stores.find(LIVE_STORE, { projection: { ...STORE_CARD, lastLoginAt: 1 } }).toArray(),
     db.collection("products").distinct("storeId"),
     db.collection("orders").aggregate([{ $match: { paymentStatus: "paid" } }, { $group: { _id: "$storeId", at: { $min: "$createdAt" } } }]).toArray(),
   ]);
@@ -756,6 +747,10 @@ async function loadIntel(query: Omit<SmolIntelQuery, "fresh">) {
     }),
   );
 
+  // Deleted sellers never count as sellers that sold.
+  const liveIds = new Set(journeyStores.map((store) => String(store._id)));
+  for (const row of (o?.series ?? []) as Doc[]) row.sellingStores = (row.sellingStores as unknown[]).filter((id) => liveIds.has(String(id))).length;
+
   const series = new Map(
     bucketKeys(from, to, interval).map((key) => [
       key,
@@ -778,7 +773,6 @@ async function loadIntel(query: Omit<SmolIntelQuery, "fresh">) {
   const inWindow = (at: Date) => at >= start && at <= end;
   const periodActivity = subs.activity.filter((row) => inWindow(row.at));
 
-  const pendingBilling = first1(b?.pending);
   const card = (store: Doc) => ({
     storeId: store._id,
     name: store.storeName as string | undefined,
@@ -803,7 +797,7 @@ async function loadIntel(query: Omit<SmolIntelQuery, "fresh">) {
   const settled = journeyStores.filter((store) => now.getTime() - new Date(store.createdAt).getTime() > STUCK_AFTER_MS).sort(newestFirst);
   const noProducts = settled.filter((store) => !hasProducts.has(String(store._id)));
   const noOrders = settled.filter((store) => hasProducts.has(String(store._id)) && !firstSale.has(String(store._id)));
-  const ids = (rows: unknown) => new Set(((first1(rows)?.sellingStores ?? []) as unknown[]).map(String));
+  const ids = (rows: unknown) => new Set(((first1(rows)?.sellingStores ?? []) as unknown[]).map(String).filter((id) => liveIds.has(id)));
   const sellingNow = ids(o?.current);
   const sellingBefore = ids(o?.previous);
   const activation = (a: Date, b: Date) => {
@@ -814,11 +808,16 @@ async function loadIntel(query: Omit<SmolIntelQuery, "fresh">) {
       .sort((x, y) => x - y);
     return { joined: joined.length, sold: days.length, medianDays: days.length ? Math.max(0, Math.round(days[Math.floor(days.length / 2)]!)) : null };
   };
+  const before = journeyStores.filter((store) => new Date(store.createdAt) < start);
   const outcomes = {
     sellingStores: sellingNow.size,
     sellingStoresBefore: compare ? sellingBefore.size : null,
-    // Of the stores that sold last period, how many sold again this period.
-    retention: compare ? { base: sellingBefore.size, kept: [...sellingBefore].filter((id) => sellingNow.has(id)).length } : null,
+    // Of the sellers who joined before this period, how many opened their dashboard since it began (only the last login is stored).
+    retention: {
+      base: before.length,
+      kept: before.filter((store) => new Date(store.lastLoginAt ?? 0) >= start).length,
+      since: start < dayStart(LOGIN_TRACKED_FROM) ? LOGIN_TRACKED_FROM : null,
+    },
     activation: activation(start, end),
     activationBefore: compare ? activation(prevStart, prevEnd) : null,
   };
@@ -874,9 +873,8 @@ async function loadIntel(query: Omit<SmolIntelQuery, "fresh">) {
     })),
     usageByAction: ((l?.byAction ?? []) as Doc[]).map((row) => ({ action: String(row._id ?? "other"), credits: num(row.credits) })),
     attention: {
-      pendingVerification,
-      pendingReviews,
-      pendingBilling: { count: num(pendingBilling?.count), amount: num(pendingBilling?.amount) },
+      openContacts,
+      openRequests,
       lowBalanceCount: num(first1(st?.lowBalanceCount)?.n),
       lowBalance: ((st?.lowBalance ?? []) as Doc[]).map(card),
     },
