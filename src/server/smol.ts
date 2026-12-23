@@ -202,7 +202,7 @@ export async function getSmolDoc(name: SmolCollectionName, id: string, role: Adm
   const doc = await db.collection(name).findOne({ _id: new ObjectId(id) }, marketing ? { projection: MARKETING_PROJECTION } : {});
   if (!doc) throw new NotFoundError("Record not found");
   // Notes and tags are internal context both roles read (SMOL-417).
-  const notes = name === "stores" ? toPlain(await db.collection("sellernotes").findOne({ storeId: doc._id }, { projection: { _id: 0, tags: 1, notes: 1 } })) : undefined;
+  const notes = name === "stores" ? toPlain(await db.collection("sellernotes").findOne({ storeId: doc._id }, { projection: { _id: 0, tags: 1, notes: 1, verifiedAt: 1 } })) : undefined;
   if (marketing) return { doc: toPlain(doc, name), related: null, notes };
 
   // Seller: how much of everything they own. Customer: their orders.
@@ -316,13 +316,13 @@ async function loadFlagged() {
       { projection: { storeName: 1, domain: 1, email: 1, phone: 1, countryCode: 1, instagram: 1, "paymentConfig.upi.vpa": 1, createdAt: 1, ordersHeld: 1 } },
     )
     .toArray();
-  const notes = await db.collection("sellernotes").find({ storeId: { $in: stores.map((s) => s._id) } }, { projection: { storeId: 1, tags: 1 } }).toArray();
+  const notes = await db.collection("sellernotes").find({ storeId: { $in: stores.map((s) => s._id) } }, { projection: { storeId: 1, verifiedAt: 1 } }).toArray();
   const reviewBy = new Map(reviews.map((r) => [String(r.storeId), r as unknown as ScamReview]));
-  const tagsBy = new Map(notes.map((n) => [String(n.storeId), (n.tags ?? []) as string[]]));
+  const verifiedBy = new Map(notes.map((n) => [String(n.storeId), n.verifiedAt as Date | undefined]));
   return stores
     .flatMap((store) => {
       const review = reviewBy.get(String(store._id)) ?? null;
-      const state = flagState(store.ordersHeld, review, tagsBy.get(String(store._id)));
+      const state = flagState(store.ordersHeld, review, verifiedBy.get(String(store._id)));
       return state ? [{ store, state, review }] : [];
     })
     .sort((a, b) => FLAG_ORDER[a.state] - FLAG_ORDER[b.state] || flaggedAt(b.review) - flaggedAt(a.review));

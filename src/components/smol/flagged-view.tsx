@@ -4,7 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { AtSign, Flag, Globe, IndianRupee, Mail, Phone } from "lucide-react";
 import { cn } from "@/lib/utils";
-import type { FlagState } from "@/lib/smol-config";
+import { groupSmallSigns, type FlagState, type SmallSign } from "@/lib/smol-config";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { EmptyState, Skeleton } from "@/components/ui/misc";
@@ -36,13 +36,16 @@ const STATES: Record<FlagState, { label: string; badge: "danger" | "warning" }> 
   high: { label: "High risk", badge: "danger" },
   medium: { label: "Worth a look", badge: "warning" },
 };
-const TABS = ["", "paused", "high", "medium"] as const;
+const TABS = ["", "paused", "high", "medium", "small"] as const;
 
 export function FlaggedView() {
   const url = useUrlState();
   const { data, error } = useSmolFetch<FlaggedStore[]>("/api/smol/flagged");
   const tab = TABS.find((t) => t === url.get("state")) ?? "";
   const rows = (data ?? []).filter((row) => !tab || row.state === tab);
+  // A live scan of every store, so it runs only when the tab is open.
+  const signs = useSmolFetch<SmallSign[]>(tab === "small" ? "/api/smol/admin/small-signs" : null);
+  const small = data && signs.data?.filter((sign) => !data.some((row) => row._id === sign.storeId));
 
   return (
     <div className="mx-auto w-full max-w-[1100px] space-y-4 p-3 sm:p-5">
@@ -63,15 +66,18 @@ export function FlaggedView() {
               tab === key ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground",
             )}
           >
-            {key ? STATES[key].label : "All"}
-            {data ? <span className="ml-1.5 text-[11px] tabular-nums text-muted-foreground">{num(data.filter((row) => !key || row.state === key).length)}</span> : null}
+            {key === "small" ? "Small signs" : key ? STATES[key].label : "All"}
+            {(key === "small" ? small : data) ? (
+              <span className="ml-1.5 text-[11px] tabular-nums text-muted-foreground">{num((key === "small" ? small : data?.filter((row) => !key || row.state === key))?.length ?? 0)}</span>
+            ) : null}
           </button>
         ))}
       </nav>
 
       {error ? <EmptyState icon={<Flag />} title="Could not load" description={error} /> : null}
-      {!data && !error ? [0, 1, 2].map((i) => <Skeleton key={i} className="h-44" />) : null}
-      {data && !rows.length ? <EmptyState icon={<Flag />} title="Nothing to check" description="Stores show up here when the scam check pauses or flags them." /> : null}
+      {!data && !error && tab !== "small" ? [0, 1, 2].map((i) => <Skeleton key={i} className="h-44" />) : null}
+      {tab === "small" ? <SmallSigns rows={small} error={signs.error} /> : null}
+      {data && !rows.length && tab !== "small" ? <EmptyState icon={<Flag />} title="Nothing to check" description="Stores show up here when the scam check pauses or flags them." /> : null}
 
       <ul className="space-y-3">
         {rows.map((row) => (
@@ -150,5 +156,43 @@ export function FlaggedView() {
         ))}
       </ul>
     </div>
+  );
+}
+
+/** The mail's "Small signs" table: linked stores share a row. */
+function SmallSigns({ rows, error }: { rows?: SmallSign[] | null; error: string | null }) {
+  if (error) return <EmptyState icon={<Flag />} title="Could not load" description={error} />;
+  if (!rows) return <Skeleton className="h-44" />;
+  if (!rows.length) return <EmptyState icon={<Flag />} title="No small signs" description="No other store has any signs right now." />;
+  return (
+    <section className="fd-panel overflow-hidden">
+      <p className="border-b border-border px-3 py-2 text-[12px] text-muted-foreground">Nothing to do unless a name looks wrong to you. Stores in one row are linked.</p>
+      <table className="w-full text-[13px]">
+        <thead className="text-left text-[12px] text-muted-foreground">
+          <tr className="border-b border-border bg-surface-sunken">
+            <th className="w-1/2 px-3 py-2 font-medium">Store</th>
+            <th className="px-3 py-2 font-medium">Why</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-border">
+          {groupSmallSigns(rows).map(({ stores, why }) => (
+            <tr key={stores[0]?.storeId} className="align-top">
+              <td className="space-y-1 break-words px-3 py-2.5">
+                {stores.map((store) => (
+                  <Link key={store.storeId} href={sellerHref(store.storeId)} className="block font-medium hover:text-primary hover:underline">
+                    {store.storeName || "Unnamed store"}
+                  </Link>
+                ))}
+              </td>
+              <td className="space-y-1 break-words px-3 py-2.5">
+                {why.map((line) => (
+                  <p key={line}>{line}</p>
+                ))}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
   );
 }

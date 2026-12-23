@@ -4,7 +4,7 @@ import * as React from "react";
 import { toast } from "sonner";
 import { Ban, Eye, LogOut, MoreHorizontal, Pencil, Power, RefreshCw, ShieldCheck, ShieldOff, SlidersHorizontal, Trash2, Unlink } from "lucide-react";
 import { api } from "@/lib/client/api";
-import { SMOL_PLAN_ORDER, VERIFIED_TAG } from "@/lib/smol-config";
+import { SMOL_PLAN_ORDER } from "@/lib/smol-config";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -136,12 +136,10 @@ export function useSellerControls({ id, doc, onChanged, erase }: { id: string; d
           },
     );
 
-  // Reads the tags again first: saving replaces the whole list.
   const markGenuine = async () => {
     setBusy(true);
     try {
-      const { notes } = await api.get<{ notes?: { tags?: string[] } | null }>(`/api/smol/stores/${id}`);
-      await api.post(`/api/smol/stores/${id}/notes`, { op: "tags", tags: [...new Set([...(notes?.tags ?? []), VERIFIED_TAG])] });
+      await api.post(`/api/smol/stores/${id}/notes`, { op: "genuine" });
       toast.success(`${name} marked genuine`);
       onChanged();
     } catch (err) {

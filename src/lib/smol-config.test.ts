@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { MARKETING_STORE_FIELDS, SMOL_COLLECTIONS, bucketKeys, bucketOf, canReadCollection, chartInterval, flagReasons, flagState, mediaRefs, periodRange, shiftDate, telHref, todayIST, visibleCollection, type SmolCollectionName } from "./smol-config";
+import { MARKETING_STORE_FIELDS, SMOL_COLLECTIONS, bucketKeys, bucketOf, canReadCollection, chartInterval, flagReasons, flagState, groupSmallSigns, mediaRefs, periodRange, shiftDate, telHref, todayIST, visibleCollection, type SmolCollectionName } from "./smol-config";
 
 test("bucketKeys covers every day, Monday-week and month in range", () => {
   assert.deepEqual(bucketKeys("2026-09-29", "2026-10-01", "day"), ["2026-09-29", "2026-09-30", "2026-10-01"]);
@@ -54,13 +54,29 @@ test("mediaRefs finds R2 URLs, bare proof keys and Firebase URLs anywhere in a d
   ]);
 });
 
-test("flagState: a pause always shows, the genuine tag silences the rest except lost-money signs", () => {
-  assert.equal(flagState(true, null, ["verified-ok"]), "paused");
+test("groupSmallSigns: linked stores share a row, a flagged one is named, other signs stay", () => {
+  const link = (id: string, ...same: string[]) => ({ code: "shared_identity", detail: "", links: [{ id, name: id.toUpperCase(), same }] });
+  const groups = groupSmallSigns([
+    { storeId: "a", storeName: "A", signals: [link("b", "UPI ID")] },
+    { storeId: "x", storeName: "X", signals: [{ code: "brand_name", detail: "Has a brand" }] },
+    { storeId: "b", storeName: "B", signals: [link("a", "UPI ID"), link("c", "email"), { code: "brand_name", detail: "Has a brand" }] },
+    { storeId: "c", storeName: "C", signals: [link("b", "email"), link("flagged", "email")] },
+  ]);
+  assert.deepEqual(groups.map((g) => [g.stores.map((s) => s.storeId).join(""), g.why]), [
+    ["abc", ["Same UPI ID, email", "B: Has a brand", "Same email as FLAGGED"]],
+    ["x", ["Has a brand"]],
+  ]);
+});
+
+test("flagState: a pause always shows, marked genuine hides only an earlier verdict and never lost-money signs", () => {
+  const [before, marked, after] = ["2026-12-01", "2026-12-02", "2026-12-03"];
+  assert.equal(flagState(true, null, marked), "paused");
   assert.equal(flagState(undefined, null), null);
   assert.equal(flagState(undefined, { level: "clear" }), null);
   assert.equal(flagState(undefined, { level: "high" }), "high");
-  assert.equal(flagState(undefined, { level: "medium", codes: ["brand_name"] }, ["verified-ok"]), null);
-  assert.equal(flagState(undefined, { level: "high", codes: ["cancelled_after_payment"] }, ["verified-ok"]), "high");
+  assert.equal(flagState(undefined, { level: "medium", codes: ["brand_name"], reviewedAt: before }, marked), null);
+  assert.equal(flagState(undefined, { level: "medium", codes: ["brand_name"], reviewedAt: after }, marked), "medium");
+  assert.equal(flagState(undefined, { level: "high", codes: ["cancelled_after_payment"], reviewedAt: before }, marked), "high");
 });
 
 test("flagReasons falls back to the hold's own signs only while it is pending", () => {

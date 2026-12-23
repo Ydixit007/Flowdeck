@@ -377,7 +377,7 @@ export interface ScamReview {
   hold?: { at?: string | Date; codes?: string[]; pending?: boolean };
 }
 
-/** Superadmins mark a store genuine with this tag; the backend scout reads it too. */
+/** Superadmins mark a store genuine with this tag; `verifiedAt` beside it says when, and the backend scout reads both. */
 export const VERIFIED_TAG = "verified-ok";
 /** Mirrors ALWAYS_SHOW in smolBusiness-backend src/services/risk/scamSignals.ts: signs the tag can't silence. */
 const ALWAYS_SHOW = ["cancelled_after_payment", "paid_not_shipped", "banned_link"];
@@ -389,11 +389,51 @@ export const flagReasons = (review?: ScamReview | null): string[] =>
 export type FlagState = "paused" | "high" | "medium";
 
 /** Why a store needs a person's look, or null when it doesn't. A pause always shows. */
-export function flagState(ordersHeld: unknown, review?: ScamReview | null, tags: string[] = []): FlagState | null {
+export function flagState(ordersHeld: unknown, review?: ScamReview | null, verifiedAt?: string | Date | null): FlagState | null {
   if (ordersHeld === true) return "paused";
   if (!review || (review.level !== "high" && review.level !== "medium")) return null;
-  if (tags.includes(VERIFIED_TAG) && !review.codes?.some((code) => ALWAYS_SHOW.includes(code))) return null;
+  // Marked genuine covers what the person saw: a later verdict flags the store again.
+  const covered = !!verifiedAt && new Date(verifiedAt).getTime() >= new Date(review.reviewedAt ?? 0).getTime();
+  if (covered && !review.codes?.some((code) => ALWAYS_SHOW.includes(code))) return null;
   return review.level;
+}
+
+export interface SmallSign {
+  storeId: string;
+  storeName?: string;
+  signals: { code: string; detail: string; links?: { id: string; name: string; same: string[] }[] }[];
+}
+
+/** Stores that share details become one group; `why` lists what they share, then any other sign. */
+export function groupSmallSigns(rows: SmallSign[]): { stores: SmallSign[]; why: string[] }[] {
+  const byId = new Map(rows.map((row) => [row.storeId, row]));
+  const seen = new Set<string>();
+  return rows.flatMap((first) => {
+    if (seen.has(first.storeId)) return [];
+    seen.add(first.storeId);
+    const stores = [first];
+    // `stores` grows while it is walked, so links of links join too.
+    for (const store of stores) {
+      for (const link of store.signals.flatMap((signal) => signal.links ?? [])) {
+        const other = byId.get(link.id);
+        if (!other || seen.has(link.id)) continue;
+        seen.add(link.id);
+        stores.push(other);
+      }
+    }
+    const shared = new Set<string>();
+    const why = new Set<string>();
+    for (const store of stores) {
+      for (const { detail, links } of store.signals) {
+        if (!links) why.add(stores.length > 1 ? `${store.storeName}: ${detail}` : detail);
+        for (const link of links ?? []) {
+          if (byId.has(link.id)) link.same.forEach((kind) => shared.add(kind));
+          else why.add(`Same ${link.same.join(", ")} as ${link.name}`);
+        }
+      }
+    }
+    return [{ stores, why: [...(shared.size ? [`Same ${[...shared].join(", ")}`] : []), ...why] }];
+  });
 }
 
 /** Free-form seller tags (SMOL-417): lowercase words, hyphens and spaces. */

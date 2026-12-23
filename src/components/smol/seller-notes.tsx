@@ -13,6 +13,7 @@ import { Panel, fmtDate, useSmol } from "@/components/smol/smol-ui";
 
 export interface SellerNotesData {
   tags?: string[];
+  verifiedAt?: string;
   notes?: { _id: string; body: string; by: string; at: string; editedAt?: string }[];
 }
 

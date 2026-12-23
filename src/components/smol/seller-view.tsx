@@ -115,7 +115,7 @@ function SellerPage({ id, data, reload }: { id: string; data: Data; reload: () =
   const balance = Number(credits.balance ?? 0);
   const upi = (doc.paymentConfig as { upi?: { vpa?: string; payeeName?: string } } | undefined)?.upi;
   const tags = data.notes?.tags ?? [];
-  const flag = superadmin && doc.status !== "deleted" && doc.status !== "disabled" ? flagState(doc.ordersHeld, data.review, tags) : null;
+  const flag = superadmin && doc.status !== "deleted" && doc.status !== "disabled" ? flagState(doc.ordersHeld, data.review, data.notes?.verifiedAt) : null;
   const reasons = flagReasons(data.review);
   const notes = <SellerNotes id={id} initial={data.notes} />;
 
@@ -211,7 +211,7 @@ function SellerPage({ id, data, reload }: { id: string; data: Data; reload: () =
             <p className="text-muted-foreground">No reason was saved.</p>
           )}
           {tags.includes(VERIFIED_TAG) && flag !== "paused" ? (
-            <p className="text-[12px] text-muted-foreground">Marked genuine, but still listed: paid orders went wrong, or it shares details with a banned store.</p>
+            <p className="text-[12px] text-muted-foreground">Marked genuine{data.notes?.verifiedAt ? ` on ${fmtDate(data.notes.verifiedAt)}` : ""}, but listed again: something changed since, paid orders went wrong, or it shares details with a banned store.</p>
           ) : null}
           <div className="flex flex-wrap gap-x-4 gap-y-1 text-[12px]">
             {doc.domain ? <StoreLink domain={String(doc.domain)} className="text-primary">Open store</StoreLink> : null}

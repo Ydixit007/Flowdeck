@@ -4,7 +4,7 @@ import mongoose from "mongoose";
 import { z } from "zod";
 import { NotFoundError } from "@/lib/auth";
 import { smolDb } from "@/lib/smol-db";
-import { SMOL_ANNOUNCEMENT_TYPES, mediaRefs, normalizeTag, type SmolCollectionName } from "@/lib/smol-config";
+import { SMOL_ANNOUNCEMENT_TYPES, VERIFIED_TAG, mediaRefs, normalizeTag, type SmolCollectionName } from "@/lib/smol-config";
 
 // The only SmolBusiness writes. Rules mirror smolBusiness-backend's mongoose models, which these bypass.
 
@@ -71,7 +71,7 @@ export async function setResolved(name: SmolCollectionName, id: string, resolved
 }
 
 /** Backend admin paths Flowdeck may reach; the backend re-validates every body. */
-export const ADMIN_API_PATH = /^(?:(?:stores|orders)\/[a-f\d]{24}\/[a-z]+|otp-limit(?:\/clear)?|email-budget|quiet-sellers)$/;
+export const ADMIN_API_PATH = /^(?:(?:stores|orders)\/[a-f\d]{24}\/[a-z]+|otp-limit(?:\/clear)?|email-budget|quiet-sellers|small-signs)$/;
 
 /** Seller and order controls run in smolBusiness-backend (it owns sessions, credit lots, stock and storefront purges). */
 export async function adminApi(path: string, init: { method: "GET" | "POST"; search?: string; body?: unknown; by: string }) {
@@ -209,6 +209,7 @@ export const sellerNotesInput = z.discriminatedUnion("op", [
   z.object({ op: z.literal("add"), body: z.string().trim().min(1).max(2000) }),
   z.object({ op: z.literal("edit"), noteId: z.string().regex(/^[a-f\d]{24}$/i), body: z.string().trim().min(1).max(2000) }),
   z.object({ op: z.literal("delete"), noteId: z.string().regex(/^[a-f\d]{24}$/i) }),
+  z.object({ op: z.literal("genuine") }),
   z.object({ op: z.literal("tags"), tags: z.array(z.string().max(60)).max(20) }),
 ]);
 
@@ -222,7 +223,12 @@ export async function updateSellerNotes(storeId: string, input: z.infer<typeof s
   const upsert = { $setOnInsert: { storeId: _id, createdAt: now }, $set: { updatedAt: now } };
   if (input.op === "tags") {
     const tags = [...new Set(input.tags.map(normalizeTag).filter(Boolean))];
-    await col.updateOne({ storeId: _id }, { ...upsert, $set: { ...upsert.$set, tags } }, { upsert: true });
+    const verified = tags.includes(VERIFIED_TAG);
+    await col.updateOne({ storeId: _id }, { ...upsert, $set: { ...upsert.$set, tags }, ...(verified ? {} : { $unset: { verifiedAt: "" } }) }, { upsert: true });
+    // Editing other tags must not renew an old check.
+    if (verified) await col.updateOne({ storeId: _id, verifiedAt: { $exists: false } }, { $set: { verifiedAt: now } });
+  } else if (input.op === "genuine") {
+    await col.updateOne({ storeId: _id }, { ...upsert, $set: { ...upsert.$set, verifiedAt: now }, $addToSet: { tags: VERIFIED_TAG } } as never, { upsert: true });
   } else if (input.op === "add") {
     await col.updateOne({ storeId: _id }, { ...upsert, $push: { notes: { _id: new ObjectId(), body: input.body, by, at: now } } } as never, { upsert: true });
   } else {
@@ -234,5 +240,5 @@ export async function updateSellerNotes(storeId: string, input: z.infer<typeof s
         : await col.updateOne(match, { $pull: { notes: { _id: new ObjectId(input.noteId) } }, $set: { updatedAt: now } } as never);
     if (!matchedCount) throw new NotFoundError("Note not found, or not yours");
   }
-  return col.findOne({ storeId: _id }, { projection: { _id: 0, tags: 1, notes: 1 } });
+  return col.findOne({ storeId: _id }, { projection: { _id: 0, tags: 1, notes: 1, verifiedAt: 1 } });
 }

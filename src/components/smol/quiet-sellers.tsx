@@ -75,7 +75,7 @@ export function QuietSellersView() {
   const toggleSort = (key: keyof QuietRow) => url.set({ sort: key, dir: sort === key && dir === -1 ? "asc" : null });
 
   return (
-    <div className="space-y-4">
+    <div className="mx-auto w-full max-w-[1100px] space-y-4 p-3 sm:p-5">
       <div>
         <h2 className="flex items-center gap-2 text-lg font-semibold tracking-tight">
           Quiet sellers
@@ -86,17 +86,17 @@ export function QuietSellersView() {
 
       <section className="fd-panel overflow-hidden">
         <div className="flex flex-wrap items-center gap-2 border-b border-border p-3">
-          <Select value={activeDays} onChange={(e) => url.set({ activeDays: e.target.value })} aria-label="Sold within">
-            {WINDOWS.map((d) => (
-              <option key={d} value={d}>
-                Sold within {d} days before that
-              </option>
-            ))}
-          </Select>
           <Select value={quietDays} onChange={(e) => url.set({ quietDays: e.target.value })} aria-label="No paid order for">
             {WINDOWS.map((d) => (
               <option key={d} value={d}>
                 No paid order for {d}+ days
+              </option>
+            ))}
+          </Select>
+          <Select value={activeDays} onChange={(e) => url.set({ activeDays: e.target.value })} aria-label="Sold within">
+            {WINDOWS.map((d) => (
+              <option key={d} value={d}>
+                Sold in the {d} days before
               </option>
             ))}
           </Select>
