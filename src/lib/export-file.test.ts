@@ -36,3 +36,8 @@ test("zip streams multi-chunk files that inflate back", async () => {
   const packed = buf.readUInt32LE(dir + 20); // first central entry's compressed size
   assert.equal(inflateRawSync(buf.subarray(30 + 5, 30 + 5 + packed)).toString(), "hello");
 });
+
+test("csv cells cannot run as spreadsheet formulas", () => {
+  const cells = ["=HYPERLINK(1)", "@SUM(1)", "+cmd|x", "-1+cmd", "\t=1", "+91 98765 43210", "-5", -5, "a=b"];
+  assert.deepEqual(toCsv(cells.map((v) => ({ v }))).split("\r\n"), ["v", "'=HYPERLINK(1)", "'@SUM(1)", "'+cmd|x", "'-1+cmd", "'\t=1", "+91 98765 43210", "-5", "-5", "a=b"]);
+});

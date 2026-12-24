@@ -14,10 +14,14 @@ function flatten(value: Row, prefix = "", out: Row = {}): Row {
   return out;
 }
 
+/** Text a spreadsheet would run as a formula; plain signed numbers and phones like +91 98… are safe. */
+const FORMULA = /^(?:[=@\t\r]|[+-](?![\d\s.]*$))/;
+
 function csvLine(values: unknown[]): string {
   return values
     .map((v) => {
-      const text = v == null ? "" : typeof v === "object" ? JSON.stringify(v) : String(v);
+      const raw = v == null ? "" : typeof v === "object" ? JSON.stringify(v) : String(v);
+      const text = typeof v === "string" && FORMULA.test(v) ? `'${v}` : raw;
       return /[",\n\r]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
     })
     .join(",");
