@@ -51,7 +51,10 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
-  get: <T,>(path: string) => request<T>(path),
+  // A lost request ends in an error, never an endless wait.
+  get: <T,>(path: string) => request<T>(path, { signal: AbortSignal.timeout(40_000) }).catch((error: Error) => {
+      throw error.name === "TimeoutError" ? new Error("This is taking too long. Please try again.") : error;
+    }),
   post: <T,>(path: string, body?: unknown) =>
     request<T>(path, { method: "POST", body: body === undefined ? undefined : JSON.stringify(body) }),
   patch: <T,>(path: string, body?: unknown) =>

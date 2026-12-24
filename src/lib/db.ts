@@ -2,6 +2,9 @@ import mongoose from "mongoose";
 
 const MONGODB_URI = process.env.MONGODB_URI;
 
+/** Vercel pauses idle servers, which kills open sockets silently: drop idle ones and give up on a dead one instead of hanging. */
+export const SOCKET_LIMITS = { maxIdleTimeMS: 10_000, socketTimeoutMS: 15_000 };
+
 interface MongooseCache {
   conn: typeof mongoose | null;
   promise: Promise<typeof mongoose> | null;
@@ -22,8 +25,7 @@ export async function connectDB(): Promise<typeof mongoose> {
       maxPoolSize: 5,
       minPoolSize: 0,
       serverSelectionTimeoutMS: 8000,
-      // Skip the extra round trips a fresh topology scan costs on cold start.
-      maxIdleTimeMS: 60_000,
+      ...SOCKET_LIMITS,
       compressors: ["zstd"],
       // Indexes are managed by `npm run indexes`, not rebuilt on every cold start.
       autoIndex: false,

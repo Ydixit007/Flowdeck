@@ -1,6 +1,7 @@
 import "server-only";
 import { Resolver } from "node:dns/promises";
 import mongoose from "mongoose";
+import { SOCKET_LIMITS } from "@/lib/db";
 
 // Separate connection to the SmolBusiness cluster; the default mongoose connection stays on FlowDeck.
 const globalForSmol = globalThis as unknown as { _smol?: { key: string; conn: Promise<mongoose.Connection> } };
@@ -28,6 +29,7 @@ async function connect(uri: string, dbName: string): Promise<mongoose.Connection
         dbName,
         maxPoolSize: 10,
         serverSelectionTimeoutMS: 8000,
+        ...SOCKET_LIMITS,
         readPreference: "secondaryPreferred",
         autoIndex: false,
       })

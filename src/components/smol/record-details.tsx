@@ -325,7 +325,7 @@ function PaymentCard({ doc, sellerUpi, rows }: { doc: Row; sellerUpi?: SellerUpi
               ["Seller name", sellerUpi?.vpa ? sellerUpi.payeeName : null],
               ["Proof", proof ? <Badge key="proof" variant={badgeVariant(String(proof.reviewStatus))}>{words(proof.reviewStatus)}</Badge> : null],
               ["Proof sent", proof?.submittedAt ? fmtDate(proof.submittedAt) : null],
-              ["UTR", proof ? proof.utr ? <CopyValue key="utr" label="UTR" value={proof.utr} className="break-all text-left" /> : "Not given" : null],
+              ["UTR", proof ? proof.utr ? <CopyValue key="utr" label="UTR" value={proof.utr} className="break-all text-left" /> : "Not given, screenshot only" : null],
               ...rows,
             ]}
           />
@@ -360,6 +360,8 @@ function OrderDetails({ doc, sellerUpi }: { doc: Row; sellerUpi?: SellerUpi }) {
   const at = FLOW.indexOf(status);
   const events = [...(doc.createdAt ? [{ at: String(doc.createdAt), text: "Order placed" }] : []), ...list<OrderEvent>(doc.history).map((event) => ({ at: event.at, text: eventText(event) }))].reverse();
   const tracking = httpUrl(ship.trackingUrl);
+  // Orders paid before 9 Dec 2026 have no paidAt.
+  const paidAt = doc.paidAt ?? list<OrderEvent>(doc.history).find((event) => event.kind === "paid")?.at;
   const pieces = items.reduce((sum, item) => sum + Number(item.quantity ?? 0), 0);
   const shipping: LineRows = [
     ["Courier", String(ship.courierName ?? ship.provider ?? "")],
@@ -445,7 +447,7 @@ function OrderDetails({ doc, sellerUpi }: { doc: Row; sellerUpi?: SellerUpi }) {
           doc={doc}
           sellerUpi={sellerUpi}
           rows={[
-            ["Paid on", doc.paidAt ? fmtDate(doc.paidAt) : "Not paid yet"],
+            ["Paid on", paidAt ? fmtDate(paidAt) : ["paid", "refunded"].includes(String(doc.paymentStatus)) ? "Date not saved" : "Not paid yet"],
             ["Payment ID", payment.gatewayPaymentId ? <CopyValue key="pay" label="Payment ID" value={payment.gatewayPaymentId} className="break-all text-left" /> : null],
             ["Gateway order", payment.gatewayOrderId ? <CopyValue key="order" label="Gateway order" value={payment.gatewayOrderId} className="break-all text-left" /> : null],
           ]}

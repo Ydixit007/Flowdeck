@@ -131,7 +131,7 @@ function SellerPage({ id, data, reload }: { id: string; data: Data; reload: () =
             <Store className="size-6" />
           </span>
         )}
-        <div className="min-w-0 flex-1 space-y-1.5">
+        <div className="min-w-0 grow basis-48 space-y-1.5">
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="truncate text-xl font-semibold tracking-tight">{String(doc.storeName ?? "Unnamed store")}</h2>
             <Badge variant={badgeVariant(String(credits.plan ?? "free"))}>{String(credits.plan ?? "free")}</Badge>

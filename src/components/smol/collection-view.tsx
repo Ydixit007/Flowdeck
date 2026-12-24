@@ -166,7 +166,8 @@ export function CollectionView({
       setBusy(null);
     }
   };
-  const openRow = (row: Row) => (name === "stores" ? router.push(sellerHref(row._id)) : openRecord(name, row._id));
+  const [opening, startOpening] = React.useTransition();
+  const openRow = (row: Row) => (name === "stores" ? startOpening(() => router.push(sellerHref(row._id))) : openRecord(name, row._id));
 
   const [compact, toggleDensity] = useDensity();
   const statusFilter = def.filters[0];
@@ -243,7 +244,8 @@ export function CollectionView({
             })}
           </nav>
         ) : null}
-        <div className="flex flex-wrap items-center gap-2 border-b border-border p-3">
+        {/* Phones: two equal columns; anything with a text or date box, or an odd last filter, takes the full row. */}
+        <div className="grid grid-cols-2 items-center gap-2 border-b border-border p-3 max-sm:[&>*:has(input)]:col-span-2 max-sm:[&>*:last-child:nth-child(even)]:col-span-2 max-sm:[&_select]:w-full max-sm:[&_select]:max-w-none max-sm:[&_span:has(>select)]:w-full sm:flex sm:flex-wrap">
           <div className="relative min-w-56 flex-1">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
             <Input
@@ -336,7 +338,7 @@ export function CollectionView({
                 {resolvable ? <th className="px-3 py-2" /> : null}
               </tr>
             </thead>
-            <tbody className={cn("divide-y divide-border transition-opacity", loading && result && "opacity-60")}>
+            <tbody className={cn("divide-y divide-border transition-opacity", ((loading && result) || opening) && "opacity-60")}>
               {!result && loading
                 ? Array.from({ length: 8 }, (_, index) => (
                     <tr key={index}>
