@@ -26,7 +26,6 @@ export async function connectDB(): Promise<typeof mongoose> {
       minPoolSize: 0,
       serverSelectionTimeoutMS: 8000,
       ...SOCKET_LIMITS,
-      compressors: ["zstd"],
       // Indexes are managed by `npm run indexes`, not rebuilt on every cold start.
       autoIndex: false,
       dbName: "FlowDeck",
