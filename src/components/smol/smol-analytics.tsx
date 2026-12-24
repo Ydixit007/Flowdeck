@@ -8,10 +8,12 @@ import { BarChart3, Globe, LayoutDashboard, MousePointerClick, RefreshCw, Store,
 import { qs } from "@/lib/client/api";
 import { cn } from "@/lib/utils";
 import { periodRange } from "@/lib/smol-config";
+import type { SmolSignups } from "@/server/smol";
 import type { SmolAnalytics } from "@/server/smol-posthog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { EmptyState, Skeleton } from "@/components/ui/misc";
+import { SignupSources } from "@/components/smol/signup-sources";
 import { BarList, Delta, Kpi, Panel, PeriodPicker, Select, fmtDate, money, num, pct, sellerHref, useSmol, useSmolFetch, useUrlState } from "@/components/smol/smol-ui";
 
 const TrendChart = dynamic(() => import("@/components/smol/trend-chart"), {
@@ -79,6 +81,11 @@ export function SmolAnalyticsView() {
   const { data: result, error, loading, reload } = useSmolFetch<Result>(
     `/api/smol/analytics${qs({ from: range.from, to: range.to, interval, dev: dev ? "1" : null })}`,
   );
+  const signups = useSmolFetch<SmolSignups>(`/api/smol/signups${qs({ from: range.from, to: range.to })}`);
+  const refresh = () => {
+    reload();
+    signups.reload();
+  };
   const storeNames = new Map((meta?.stores ?? []).map((store) => [store.id, store.name]));
 
   if (result && !result.configured) {
@@ -122,7 +129,7 @@ export function SmolAnalyticsView() {
             <input type="checkbox" checked={dev} onChange={(event) => url.set({ dev: event.target.checked ? "1" : null })} className="accent-[var(--primary)]" />
             Dev traffic
           </label>
-          <Button variant="outline" size="icon-sm" onClick={reload} aria-label="Refresh from PostHog">
+          <Button variant="outline" size="icon-sm" onClick={refresh} aria-label="Refresh from PostHog">
             <RefreshCw className={cn(loading && "animate-spin")} />
           </Button>
         </div>
@@ -204,6 +211,8 @@ export function SmolAnalyticsView() {
               />
             </div>
           </Panel>
+
+          <SignupSources {...signups} />
 
           <div className="grid gap-4 lg:grid-cols-2">
             <Panel title="Seller acquisition funnel" description="Unique people reaching each step in the period">

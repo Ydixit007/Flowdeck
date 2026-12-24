@@ -6,6 +6,7 @@ import { ForbiddenError, NotFoundError, getCurrentUser, requireUser, type AuthUs
 import { smolDb } from "@/lib/smol-db";
 import { cached } from "@/lib/memo-cache";
 import { buildSubscriptionHistory, type SubBillingRow, type SubEventRow, type SubStoreRow } from "@/lib/smol-subscriptions";
+import { groupSignups, type SignupRow } from "@/lib/smol-signups";
 import {
   MARKETING_STORE_FIELDS,
   SMOL_COLLECTIONS,
@@ -416,6 +417,27 @@ const INTEL_TTL_MS = 60_000;
 const LEADERBOARD = 50;
 const LIVE_STORE = { status: { $ne: "deleted" } };
 const STORE_CARD = { storeName: 1, domain: 1, status: 1, createdAt: 1, "credits.plan": 1, "credits.balance": 1 };
+
+/** Stores created in the period by signup source, and how many ever paid for a plan (SMOL-464). */
+export function smolSignups({ from, to, fresh }: SmolIntelQuery) {
+  return cached(`signups:${from}:${to}`, INTEL_TTL_MS, () => loadSignups(from, to), fresh === "1");
+}
+export type SmolSignups = Awaited<ReturnType<typeof loadSignups>>;
+
+async function loadSignups(from?: string, to?: string) {
+  const db = await smolDb();
+  const createdAt = { ...(from && { $gte: dayStart(from) }), ...(to && { $lte: dayEnd(to) }) };
+  const [stores, payers] = await Promise.all([
+    db
+      .collection("stores")
+      .find({ ...LIVE_STORE, ...(from || to ? { createdAt } : {}) }, { projection: { "signupSource.channel": 1, "signupSource.landingPage": 1, "signupSource.utmCampaign": 1 } })
+      .toArray(),
+    db.collection("billingorders").distinct("storeId", { kind: "subscription", status: "paid" }),
+  ]);
+  const paid = new Set(payers.map(String));
+  const rows: SignupRow[] = stores.map((store) => ({ signupSource: store.signupSource, paid: paid.has(String(store._id)) }));
+  return { channel: groupSignups(rows, "channel"), page: groupSignups(rows, "page"), campaign: groupSignups(rows, "campaign") };
+}
 
 /** Period intel (inclusive IST dates) vs the previous equal window, cached briefly per query. */
 export function smolIntel({ fresh, ...query }: SmolIntelQuery) {
